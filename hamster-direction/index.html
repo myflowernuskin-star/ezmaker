@@ -203,7 +203,7 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
       <div class="swingwrap">
         <div>
           <canvas id="swCv" width="660" height="660"></canvas>
-          <p class="muted small" style="margin:4px 0 0">마지막 스윙의 움직임 궤적(0.3초). <span class="gd">●</span> 시작 · 노란 선 = 처음 방향, 보라 선 = 가장 센 순간 방향</p>
+          <p class="muted small" style="margin:4px 0 0">마지막 스윙의 움직임 궤적(0.7초). <span class="gd">●</span> 시작 · <span class="gd">노란 선</span> = A 처음 방향 · <span style="color:#f14ddd">분홍 점선</span> = B 기울기 변화</p>
         </div>
         <div>
           <div class="target"><img id="swImg" src="../hamster-saber/assets/block_left_up.svg" alt=""><div><div class="muted">이 방향으로 휘두르세요</div><div class="big" id="swTarget">—</div></div></div>
@@ -215,8 +215,10 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
               <span></span><button class="b3 steel" data-d="down">↓</button><span></span>
             </div>
             <div style="display:flex;flex-direction:column;gap:10px">
+              <button class="b3 mag" id="swTrain">🤖 AI 학습 (방향마다 3번)</button>
               <button class="b3 gold lg" id="swAuto">▶ 자동 문제 시작 (20회)</button>
-              <button class="b3 steel" id="swClear">결과 지우기</button>
+              <div class="row"><button class="b3 steel" id="swClear">결과 지우기</button><button class="b3 steel" id="swForget">AI 학습 지우기</button></div>
+              <div class="muted small" id="aiInfo"></div>
             </div>
           </div>
           <div class="sens-row">감도 <input type="range" id="swSens" min="0.4" max="2.5" step="0.05"><b id="swSensV"></b></div>
@@ -225,12 +227,10 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
             <select id="swRangeSel"><option value="0">±2g (기본)</option><option value="1">설정 1</option><option value="2">설정 2</option><option value="3">설정 3</option></select></div>
         </div>
       </div>
-      <h3 style="margin-top:14px">결과 — 두 가지 판정 방법 비교</h3>
-      <div class="row" style="align-items:flex-start;gap:24px">
-        <div style="flex:1;min-width:300px"><div class="resline">처음 방향 판정 <span id="accA"></span></div><table class="t cm" id="cmA"></table></div>
-        <div style="flex:1;min-width:300px"><div class="resline">가장 센 순간 판정 <span id="accB"></span></div><table class="t cm" id="cmB"></table></div>
-      </div>
-      <p class="muted small">표 읽는 법: 줄 = 목표 방향, 칸 = 인식된 방향. 초록 칸(대각선) 숫자가 클수록 잘 맞는 거예요. <span id="satInfo"></span></p>
+      <h3 style="margin-top:14px">결과 — 세 가지 판정 방법 비교</h3>
+      <div class="row" id="cms" style="align-items:flex-start;gap:20px"></div>
+      <p class="muted small">표 읽는 법: 줄 = 목표 방향, 칸 = 인식된 방향. 초록 칸(대각선) 숫자가 클수록 잘 맞아요.
+        <b>A</b> 움직임이 시작된 순간의 방향 · <b>B</b> 휘두르기 전후로 손목이 기운 방향 · <b>C</b> AI가 배운 내 동작과 비교 <span id="satInfo"></span></p>
     </section>
 
     <!-- ⑤ 기록 복사 -->
@@ -453,13 +453,15 @@ class HamsterS {
 
 
 /* =====================================================================
-   모의 햄스터 (?mock=1) — 손에 쥐는 방향을 바꿔 가며 시험 (&grip=0~3)
-   조작: 마우스 = 기울이기 · 방향키 = 휘두르기 · T = 톡
+   모의 햄스터 (?mock=1) — 실제 기록에서 본 특성까지 흉내
+     · 가속도는 3패킷마다 새 값 (나머지는 같은 값 반복)
+     · ±2g를 넘으면 16비트 값이 반대쪽 끝으로 넘어감
+     · 휘두르기 = 짧은 이동 가속 + 손목이 그 방향으로 약 45° 돌아감 (잠시 뒤 천천히 제자리)
+   쥐는 법 바꾸기: &grip=0~3 · 조작: 마우스 = 기울이기 · 방향키 = 휘두르기 · T = 톡
    ===================================================================== */
 class MockPort {
   constructor() {
-    this.scale = 15600; this.roll = 0; this.pitch = 0; this.motion = null; this.tap = 0; this.address = 'A1B2C3D4E5F6';
-    // 여러 '쥐는 법'을 흉내: 게임 좌표 f → 장치 원시값으로 바꾸는 부호 있는 축 바꾸기
+    this.scale = 16380; this.roll = 0; this.pitch = 0; this.motion = null; this.tap = 0; this.address = 'A1B2C3D4E5F6'; this.k = 0; this.lastRaw = null;
     const GRIPS = [
       [[1, -1], [0, 1], [2, -1]],    // 0: 추천 쥐는 법 (raw = [-fY, fX, -fZ])
       [[0, 1], [1, 1], [2, -1]],     // 1: 옆으로 쥠
@@ -477,29 +479,39 @@ class MockPort {
     this._t = setInterval(() => this._push(this._pkt()), 20);
   }
   async close() { clearInterval(this._t); }
+  swing(dir, strength = 1) { this.motion = { dir, t0: performance.now(), s: strength, r0: this.roll, p0: this.pitch }; }
   _push(s) { try { this._c.enqueue(ENC.encode(s + '\r')); } catch (e) { clearInterval(this._t); } }
   _pkt() {
-    const th = this.roll, ph = this.pitch;
-    const f = [-Math.sin(th), Math.cos(th) * Math.cos(ph), Math.cos(th) * Math.sin(ph)];
+    this.k++;
+    if (!this.lastRaw || this.k % 3 === 0) this.lastRaw = this._raw();     // 3패킷마다 새 가속도 값
+    const r = this.lastRaw, h = HamsterS.toHex, h2 = HamsterS.toHex2;
+    return '10' + '0000' + h(4) + h(3) + '0120' + h(60) + h(58) + h2(r[0]) + h2(r[1]) + h2(r[2]) + '0000' + h((this.tap & 3) << 4) + h(-58 + 256) + '00' + '-' + this.address;
+  }
+  _raw() {
+    let th = this.roll, ph = this.pitch, lin = [0, 0, 0];
     if (this.motion) {
-      const dt = performance.now() - this.motion.t0, d = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0] }[this.motion.dir];
-      const a = dt < 60 ? 2.6 : dt < 160 ? -1.8 : 0; if (dt >= 160) this.motion = null;
-      for (let i = 0; i < 3; i++) f[i] += d[i] * a;
+      const m = this.motion, dt = performance.now() - m.t0, d = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0] }[m.dir];
+      const a = (dt < 80 ? 2.4 : dt < 200 ? -1.6 : 0) * m.s;                // 짧은 이동 가속 (세게 휘두르면 2g 넘음)
+      lin = d.map(v => v * a);
+      // 손목 회전: 0~200ms 동안 45°로 돌아가고, 900ms 뒤부터 천천히 제자리로
+      const turn = .8 * (dt < 200 ? dt / 200 : dt < 900 ? 1 : Math.max(0, 1 - (dt - 900) / 600));
+      const rt = { left: [-turn, 0], right: [turn, 0], down: [0, turn], up: [0, -turn] }[m.dir];
+      th = m.r0 + rt[0]; ph = m.p0 + rt[1];
+      if (dt > 1500) this.motion = null;
     }
-    const range = [2, 4, 8, 16][this.config & 3], sc = this.scale * 2 / range;   // 범위를 넓히면 1g당 값이 작아짐
+    const f = [-Math.sin(th) + lin[0], Math.cos(th) * Math.cos(ph) + lin[1], Math.cos(th) * Math.sin(ph) + lin[2]];
+    const range = [2, 4, 8, 16][this.config & 3], sc = this.scale * 2 / range;
     const raw = [0, 0, 0]; this.grip.forEach(([src, sg], i) => raw[i] = f[src] * sg);
     const n = () => (Math.random() - .5) * 200;
-    const r = raw.map(v => clamp(Math.round(v * sc + n()), -32768, 32767));
-    const h = HamsterS.toHex, h2 = HamsterS.toHex2;
-    return '10' + '0000' + h(4) + h(3) + '0120' + h(60) + h(58) + h2(r[0]) + h2(r[1]) + h2(r[2]) + '0000' + h((this.tap & 3) << 4) + h(-58 + 256) + '00' + '-' + this.address;
+    return raw.map(v => { let x = Math.round(v * sc + n()); x = ((x + 32768) % 65536 + 65536) % 65536 - 32768; return x; });   // 16비트 넘침
   }
 }
 let mockPort = null;
 if (MOCK) {
   $('#mockPanel').hidden = false;
-  $('#mockPanel').innerHTML = `<b>🧪 모의 햄스터 (?mock=1, grip=${Q.get('grip') || 0})</b><br>마우스 = 기울이기 · 방향키 = 휘두르기 · T = 톡<br><span class="muted">주소 끝에 &grip=1~3 을 붙이면 다른 쥐는 법을 흉내 내요</span>`;
-  addEventListener('pointermove', e => { if (mockPort) { mockPort.roll = (e.clientX / innerWidth - .5) * 2.4; mockPort.pitch = (.5 - e.clientY / innerHeight) * 2.0; } });
-  addEventListener('keydown', e => { const d = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key]; if (d && mockPort && !e.repeat) { e.preventDefault(); mockPort.motion = { dir: d, t0: performance.now() }; } if (e.key.toLowerCase() === 't' && mockPort) mockPort.tap++; });
+  $('#mockPanel').innerHTML = `<b>🧪 모의 햄스터 (?mock=1, grip=${Q.get('grip') || 0})</b><br>마우스 = 기울이기 · 방향키 = 휘두르기(Shift = 세게) · T = 톡<br><span class="muted">실제 햄스터처럼 값 반복·±2g 넘침·손목 회전을 흉내 내요</span>`;
+  addEventListener('pointermove', e => { if (mockPort && !mockPort.motion) { mockPort.roll = (e.clientX / innerWidth - .5) * 2.4; mockPort.pitch = (.5 - e.clientY / innerHeight) * 2.0; } });
+  addEventListener('keydown', e => { const d = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key]; if (d && mockPort && !e.repeat) { e.preventDefault(); mockPort.swing(d, e.shiftKey ? 1.6 : 1); } if (e.key.toLowerCase() === 't' && mockPort) mockPort.tap++; });
 }
 
 /* =====================================================================
@@ -508,43 +520,100 @@ if (MOCK) {
 const DEFAULT_AXES = () => [{ src: 1, inv: false }, { src: 0, inv: true }, { src: 2, inv: true }];
 const cfg = Object.assign({ axes: DEFAULT_AXES(), G: null, sens: 1.0, gravityRange: 0 }, LS.get('hdir.cfg', {}));
 const saveCfg = () => LS.set('hdir.cfg', cfg);
-const mapRaw = s => { const r = [s.ax, s.ay, s.az]; return cfg.axes.map(a => r[a.src] * (a.inv ? -1 : 1)); };
+const mapVec = r => cfg.axes.map(a => r[a.src] * (a.inv ? -1 : 1));
+const mapRaw = s => mapVec([s.ax, s.ay, s.az]);
 const G = () => cfg.G || 16384;
 
 /* =====================================================================
-   신호 처리: 중력(저역통과) · 자세 · 스윙 감지 (두 가지 방향 판정)
+   신호 처리 v2 — 실제 햄스터S 기록에서 찾은 문제를 고친 버전
+     ① 같은 값 반복 걸러내기 : 패킷은 초당 ~50개지만 가속도는 ~3패킷마다 새 값 → 새 값만 사용
+     ② 16비트 넘침 펴기       : ±2g를 넘으면 값이 반대쪽 끝(−2g↔+2g)으로 넘어감 → 이어 붙여 복원
+     ③ 중력(자세) 다시 맞추기 : 가만히 있으면 바로 맞추고, 스윙이 끝나면 끝난 자세로 다시 맞춤 (가짜 스윙 방지)
+   방향 판정 3가지
+     A. 처음 방향   : 움직임이 시작된 순간(새 값 2개)의 방향
+     B. 기울기 변화 : 휘두르기 전·후 자세의 차이 (손목을 돌리는 동작에 강함)
+     C. AI 학습     : 방향마다 3번씩 보여 준 내 동작 중 가장 가까운 것 (k-최근접 이웃)
    ===================================================================== */
-const sig = { g: [0, 0, 0], grav: null, dyn: [0, 0, 0], mag: 0, roll: 0, pitch: 0, cap: null, refr: 0, last: null, sat: 0, hist: [] };
+const sig = { g: [0, 0, 0], grav: null, dyn: [0, 0, 0], mag: 0, roll: 0, pitch: 0, cap: null, refr: 0, last: null,
+  lastKey: '', prevW: null, off: [0, 0, 0], wraps: 0, uniq: 0, dup: 0, rateT0: 0, rateN: 0, rate: 0, recent: [], sat: 0 };
+const norm = v => { const m = Math.hypot(...v) || 1; return v.map(x => x / m); };
+const vmean = arr => [0, 1, 2].map(k => arr.reduce((a, v) => a + v[k], 0) / arr.length);
+const spread = arr => { const m = vmean(arr); return Math.max(...arr.map(v => Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2]))); };
+const rollOf = n => Math.atan2(-n[0], n[1]), pitchOf = n => Math.atan2(n[2], n[1]);
+const deg = r => { let d = r * 180 / Math.PI; while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+function dirOf(v) { return Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] > 0 ? 'right' : 'left') : (v[1] > 0 ? 'up' : 'down'); }
+function resetSignal() { Object.assign(sig, { grav: null, cap: null, refr: 0, lastKey: '', prevW: null, off: [0, 0, 0], recent: [] }); }
+
 function feed(s) {
-  const raw = [s.ax, s.ay, s.az];
-  const satNow = raw.some(v => Math.abs(v) >= 32700);
-  const g = mapRaw(s).map(v => v / G()); sig.g = g;
-  if (!sig.grav) sig.grav = g.slice();
-  const d = [0, 1, 2].map(i => g[i] - sig.grav[i]), mag = Math.hypot(...d);
-  const busy = sig.cap || s.t < sig.refr;
-  if (!busy) { const a = mag < .35 ? .08 : .04; for (let i = 0; i < 3; i++) sig.grav[i] += a * (g[i] - sig.grav[i]); }
-  sig.dyn = d; sig.mag = mag;
-  const n = norm(sig.grav);
-  sig.roll = Math.atan2(-n[0], n[1]); sig.pitch = Math.atan2(n[2], n[1]);
-  let sw = null;
-  if (sig.cap) {
-    const c = sig.cap; c.trace.push(d.slice()); if (satNow) c.sat = true;
-    if (c.trace.length <= 3) for (let i = 0; i < 3; i++) c.sum[i] += d[i];
-    if (mag > c.peak) { c.peak = mag; c.peakV = d.slice(); }
-    if (c.trace.length >= 15) { sw = finishSwing(); }           // 0.3초 동안 궤적 기록
-  } else if (s.t >= sig.refr && mag >= cfg.sens) {
-    sig.cap = { t: s.t, sum: d.slice(), trace: [d.slice()], peak: mag, peakV: d.slice(), sat: satNow };
+  const r0 = [s.ax, s.ay, s.az], key = r0.join(','), now = s.t;
+  if (key === sig.lastKey) { sig.dup++; return null; }                      // ① 반복 값 무시
+  sig.lastKey = key; sig.uniq++; sig.rateN++;
+  if (!sig.rateT0) sig.rateT0 = now;
+  if (now - sig.rateT0 >= 1000) { sig.rate = sig.rateN * 1000 / (now - sig.rateT0); sig.rateN = 0; sig.rateT0 = now; }
+  if (sig.prevW) for (let k = 0; k < 3; k++) {                                // ② 넘침 펴기
+    const d = r0[k] - sig.prevW[k];
+    if (d > 32768) { sig.off[k] -= 65536; sig.wraps++; } else if (d < -32768) { sig.off[k] += 65536; sig.wraps++; }
   }
-  return sw;
+  sig.prevW = r0;
+  const raw = r0.map((v, k) => v + sig.off[k]);
+  const g = mapVec(raw).map(v => v / G()); sig.g = g;
+  const gm = Math.hypot(...g);
+  sig.recent.push(g); if (sig.recent.length > 5) sig.recent.shift();
+  // 넘침 보정이 꼬였을 때 안전장치: 가만히 있는데 크기가 1g와 크게 다르면 보정을 0으로
+  if (sig.off.some(o => o) && sig.recent.length >= 4 && spread(sig.recent) < .1 && Math.abs(gm - 1) > .5) { sig.off = [0, 0, 0]; sig.recent = []; }
+  if (!sig.grav) sig.grav = g.slice();
+  const busy = sig.cap || now < sig.refr;
+  if (!busy) {                                                               // ③ 중력 추정
+    const calm = sig.recent.length >= 4 && spread(sig.recent) < .08 && Math.abs(gm - 1) < .15;
+    if (calm) sig.grav = vmean(sig.recent);
+    else if (Math.abs(gm - 1) < .3) for (let k = 0; k < 3; k++) sig.grav[k] += .15 * (g[k] - sig.grav[k]);
+  }
+  const d = [0, 1, 2].map(k => g[k] - sig.grav[k]), mag = Math.hypot(...d);
+  sig.dyn = d; sig.mag = mag;
+  const n = norm(sig.grav); sig.roll = rollOf(n); sig.pitch = pitchOf(n);
+  const sat = r0.some(v => Math.abs(v) >= 32700);
+  if (sig.cap) {
+    const c = sig.cap, el = now - c.t;
+    c.trace.push({ t: el, g: g.slice(), d: d.slice() }); if (sat) c.sat = true;
+    if (mag > c.peak) { c.peak = mag; c.peakV = d.slice(); }
+    if (el >= 700) return finishSwing(now);                                  // 0.7초 동안 기록 (끝난 자세까지)
+  } else if (now >= sig.refr && mag >= cfg.sens) {
+    sig.cap = { t: now, n0: norm(sig.grav), g0: sig.grav.slice(), trace: [{ t: 0, g: g.slice(), d: d.slice() }], peak: mag, peakV: d.slice(), sat, wraps0: sig.wraps };
+  }
+  return null;
 }
-function finishSwing() {
-  const c = sig.cap; sig.cap = null; sig.refr = c.t + 380;
-  const sw = { t: c.t, start: dirOf(c.sum), peakDir: dirOf(c.peakV), peak: c.peak, trace: c.trace, sum: norm(c.sum), peakV: norm(c.peakV), sat: c.sat };
+function finishSwing(now) {
+  const c = sig.cap; sig.cap = null; sig.refr = now + 150;
+  const tr = c.trace;
+  const startV = tr.slice(0, 2).reduce((a, p) => a.map((v, k) => v + p.d[k]), [0, 0, 0]);
+  const tail = tr.filter(p => p.t >= 450).map(p => p.g), after = tail.length ? vmean(tail) : tr[tr.length - 1].g;
+  const n1 = norm(after);
+  const dRoll = deg(rollOf(n1) - rollOf(c.n0)), dPitch = deg(pitchOf(n1) - pitchOf(c.n0));
+  sig.grav = after.slice(); sig.recent = [];                                 // 끝난 자세로 다시 맞춤
   if (c.sat) sig.sat++;
+  const A = dirOf(startV);
+  const big = Math.max(Math.abs(dRoll), Math.abs(dPitch));
+  const B = big < 12 ? 'none' : (Math.abs(dRoll) >= Math.abs(dPitch) ? (dRoll > 0 ? 'right' : 'left') : (dPitch > 0 ? 'down' : 'up'));
+  const feat = featOf(startV, c.peakV, dRoll, dPitch);
+  const sw = { t: c.t, A, B, C: ai.classify(feat), startV: norm(startV), peakV: norm(c.peakV), peak: c.peak, dRoll, dPitch,
+    sat: c.sat, wrapped: sig.wraps > c.wraps0, trace: tr, feat };
   sig.last = sw; return sw;
 }
-const norm = v => { const m = Math.hypot(...v) || 1; return v.map(x => x / m); };
-function dirOf(v) { return Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] > 0 ? 'right' : 'left') : (v[1] > 0 ? 'up' : 'down'); }
+// AI 특징: 처음 방향(3) + 가장 센 순간 방향(3) + 기울기 변화(2)
+function featOf(startV, peakV, dRoll, dPitch) {
+  const a = norm(startV), b = norm(peakV);
+  return [a[0], a[1], a[2], b[0] * .7, b[1] * .7, b[2] * .7, clamp(dRoll / 45, -2, 2), clamp(dPitch / 45, -2, 2)];
+}
+const ai = {
+  ex: LS.get('hdir.ai', []), training: false, queue: [], i: 0,
+  classify(f) {
+    if (this.ex.length < 4) return 'untrained';
+    const ds = this.ex.map(e => ({ dir: e.dir, d: Math.hypot(...f.map((v, k) => v - e.f[k])) })).sort((a, b) => a.d - b.d).slice(0, 3);
+    const votes = {}; ds.forEach((x, k) => votes[x.dir] = (votes[x.dir] || 0) + (3 - k));
+    return Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
+  },
+  save() { LS.set('hdir.ai', this.ex); }
+};
 
 /* =====================================================================
    연결
@@ -555,7 +624,7 @@ $('#btnConn').addEventListener('click', async () => {
   const r = new HamsterS({ flowControl: 'hardware', onSensor: onSensor, onTap: () => {}, onStatus: st => { if (st === 'lost') { toast('햄스터 연결이 끊겼어요.'); robot = null; } renderConn(); } });
   r.gravityRange = cfg.gravityRange;
   $('#btnConn').disabled = true; $('#stat').textContent = '연결하는 중…';
-  try { if (MOCK) mockPort = new MockPort(); await r.connect(MOCK ? mockPort : undefined); robot = r; r.setLed([40, 231, 250]); r.beep(660, 100); sig.grav = null; toast('햄스터 연결 완료! 🎉'); }
+  try { if (MOCK) mockPort = new MockPort(); await r.connect(MOCK ? mockPort : undefined); robot = r; r.setLed([40, 231, 250]); r.beep(660, 100); resetSignal(); toast('햄스터 연결 완료! 🎉'); }
   catch (e) { if (e.code !== 'CANCEL') alert(e.message); }
   finally { $('#btnConn').disabled = false; renderConn(); }
 });
@@ -563,7 +632,7 @@ function renderConn() {
   const b = $('#btnConn');
   if (robot && robot.connected) {
     const s = robot.sensor;
-    $('#stat').innerHTML = `✅ <b>연결됨</b> · 배터리 <b>${s ? s.battery : '—'}</b> · 신호 <b>${s ? s.signal + ' dBm' : '—'}</b> · <b>${robot.pps.toFixed(0)}</b>패킷/초`;
+    $('#stat').innerHTML = `✅ <b>연결됨</b> · 배터리 <b>${s ? s.battery : '—'}</b> · 신호 <b>${s ? s.signal + ' dBm' : '—'}</b> · <b>${robot.pps.toFixed(0)}</b>패킷/초 (센서 새 값 <b>${sig.rate.toFixed(0)}</b>회/초)`;
     b.innerHTML = '❌ 연결 해제'; b.classList.add('mag');
   } else { $('#stat').textContent = '연결 안 됨'; b.innerHTML = '<img class="ic" src="../hamster-saber/assets/icon_usb.svg" alt=""> 햄스터 연결'; b.classList.remove('mag'); }
 }
@@ -653,7 +722,7 @@ const axisWiz = {
     this.render();
     if (srcs.size < 3) { this.msg('⚠️ 두 자세가 비슷하게 측정됐어요. 자세를 더 분명하게 해서 다시 해 주세요.'); return; }
     cfg.axes = [x, y, z].map(a => ({ src: a.src, inv: a.inv }));
-    cfg.G = Math.round(Math.hypot(...this.res.up)); saveCfg(); sig.grav = null;
+    cfg.G = Math.round(Math.hypot(...this.res.up)); saveCfg(); resetSignal();
     this.msg(`✅ 완료! 1g = 원시값 ${cfg.G}.${weak ? ' (자세가 조금 비스듬했어요. 결과가 이상하면 다시 해 보세요)' : ''} 이제 ③ 기울이기 테스트로 확인해 보세요.`);
     $('#axApply').disabled = false; renderAxisTable();
   },
@@ -661,7 +730,7 @@ const axisWiz = {
   render() { $('#axSteps').innerHTML = POSES.map((p, k) => `<div class="step ${this.active && k === this.i ? 'now' : (k < this.i || (!this.active && this.res[p.key]) ? 'done' : '')}"><div class="pic">${p.pic}</div><div class="nm">${k + 1}. ${p.nm}</div><div class="st">${p.how}</div></div>`).join(''); }
 };
 $('#axStart').addEventListener('click', () => axisWiz.start());
-$('#axReset').addEventListener('click', () => { cfg.axes = DEFAULT_AXES(); cfg.G = null; saveCfg(); sig.grav = null; renderAxisTable(); toast('기본값(추천 쥐는 법 기준)으로 되돌렸어요.'); });
+$('#axReset').addEventListener('click', () => { cfg.axes = DEFAULT_AXES(); cfg.G = null; saveCfg(); resetSignal(); renderAxisTable(); toast('기본값(추천 쥐는 법 기준)으로 되돌렸어요.'); });
 $('#axApply').addEventListener('click', () => {
   const g = LS.get('hsaber.cfg', {}); g.players = g.players || [{}, {}]; g.players[0] = Object.assign({}, g.players[0], { axes: cfg.axes, G: cfg.G, tpl: null });
   LS.set('hsaber.cfg', g); toast('게임(햄스터 비트 슬래시) 1P에 이 축 설정을 적용했어요.\n게임에서 보정을 한 번 다시 해 주세요.');
@@ -719,43 +788,66 @@ function drawTilt() {
 }
 
 /* =====================================================================
-   ④ 휘두르기 테스트 — '처음 방향'과 '가장 센 순간 방향' 두 방법 비교
+   ④ 휘두르기 테스트 — 세 가지 판정 방법(A 처음 방향 · B 기울기 변화 · C AI 학습) 비교
    ===================================================================== */
+const METHODS = [['A', '처음 방향'], ['B', '기울기 변화'], ['C', 'AI 학습']];
 const swingTest = {
   target: null, auto: false, n: 0, log: [],
   setTarget(d) { this.target = d; $('#swTarget').textContent = `${AR[d]} ${KO[d]}`; $('#swImg').src = `../hamster-saber/assets/block_left_${d}.svg`; },
-  startAuto() { if (!robot) return toast('햄스터를 먼저 연결하세요.'); this.auto = true; this.n = 0; this.queue = shuffle([...DIRS, ...DIRS, ...DIRS, ...DIRS, ...DIRS]); this.nextAuto(); },
-  nextAuto() { if (this.n >= this.queue.length) { this.auto = false; $('#swMsg').innerHTML = '<span class="gd">🏁 20회 끝!</span> 아래 표에서 결과를 확인하세요.'; return; } this.setTarget(this.queue[this.n]); $('#swMsg').textContent = `${this.n + 1} / ${this.queue.length} — ${TO[this.target]} 휘두르세요`; },
+  startAuto() { if (!robot) return toast('햄스터를 먼저 연결하세요.'); ai.training = false; this.auto = true; this.n = 0; this.queue = shuffle([...DIRS, ...DIRS, ...DIRS, ...DIRS, ...DIRS]); this.nextAuto(); },
+  nextAuto() { if (this.n >= this.queue.length) { this.auto = false; this.target = null; $('#swMsg').innerHTML = '<span class="gd">🏁 20회 끝!</span> 아래 표에서 세 방법을 비교해 보세요.'; return; } this.setTarget(this.queue[this.n]); $('#swMsg').textContent = `${this.n + 1} / ${this.queue.length} — ${TO[this.target]} 휘두르세요`; },
+  startTrain() {
+    if (!robot) return toast('햄스터를 먼저 연결하세요.');
+    this.auto = false; ai.training = true; ai.ex = []; ai.queue = shuffle([...DIRS, ...DIRS, ...DIRS]); ai.i = 0; this.nextTrain();
+  },
+  nextTrain() {
+    if (ai.i >= ai.queue.length) { ai.training = false; ai.save(); this.target = null; renderAI(); $('#swMsg').innerHTML = '<span class="gd">🤖 AI가 내 동작 12개를 배웠어요!</span> 이제 [자동 문제 시작]으로 확인해 보세요.'; return; }
+    this.setTarget(ai.queue[ai.i]); $('#swMsg').innerHTML = `🤖 AI 학습 ${ai.i + 1} / ${ai.queue.length} — <b>${TO[this.target]}</b> 휘두르세요 (평소처럼 자연스럽게)`; renderAI();
+  },
   onSwing(sw) {
     drawSwing(sw);
-    if (!this.target) { $('#swMsg').textContent = `인식: 처음 방향 ${AR[sw.start]} ${KO[sw.start]} · 가장 센 순간 ${AR[sw.peakDir]} ${KO[sw.peakDir]}`; return; }
-    const okA = sw.start === this.target, okB = sw.peakDir === this.target;
-    this.log.push({ want: this.target, a: sw.start, b: sw.peakDir, peak: +sw.peak.toFixed(2), sat: sw.sat, sum: sw.sum.map(v => +v.toFixed(2)), trace: sw.trace.map(v => v.map(x => +x.toFixed(2))) });
-    $('#swMsg').innerHTML = `목표 ${AR[this.target]} → 처음 방향 <b class="${okA ? 'ok' : 'bad'}">${AR[sw.start]} ${KO[sw.start]} ${okA ? '✅' : '❌'}</b> · 가장 센 순간 <b class="${okB ? 'ok' : 'bad'}">${AR[sw.peakDir]} ${KO[sw.peakDir]} ${okB ? '✅' : '❌'}</b>${sw.sat ? ' <span class="gd">(센서 최대치 도달)</span>' : ''}`;
-    if (robot) robot.beep(okA ? 880 : 220, okA ? 80 : 140);
+    const tag = (k, v) => { const ok = this.target && v === this.target, name = v === 'none' ? '없음' : v === 'untrained' ? '학습 전' : `${AR[v]} ${KO[v]}`;
+      return `${k} <b class="${!this.target || v === 'untrained' ? '' : ok ? 'ok' : 'bad'}">${name}${this.target && v !== 'untrained' ? (ok ? ' ✅' : ' ❌') : ''}</b>`; };
+    const extra = `<span class="muted small"> · 기울기 변화 좌우 ${sw.dRoll.toFixed(0)}° 앞뒤 ${sw.dPitch.toFixed(0)}°${sw.wrapped ? ' · 넘침 보정함' : ''}</span>`;
+    if (ai.training) {
+      ai.ex.push({ dir: this.target, f: sw.feat }); ai.i++; ai.save();
+      $('#swMsg').innerHTML = `학습: ${AR[this.target]} 저장 ✓`; robot && robot.beep(660, 60);
+      setTimeout(() => this.nextTrain(), 600); return;
+    }
+    if (!this.target) { $('#swMsg').innerHTML = `인식 — ${tag('A', sw.A)} · ${tag('B', sw.B)} · ${tag('C', sw.C)}${extra}`; return; }
+    this.log.push({ want: this.target, A: sw.A, B: sw.B, C: sw.C, peak: +sw.peak.toFixed(2), sat: sw.sat, wrapped: sw.wrapped,
+      dRoll: Math.round(sw.dRoll), dPitch: Math.round(sw.dPitch), sv: sw.startV.map(v => +v.toFixed(2)),
+      trace: sw.trace.map(p => [Math.round(p.t), ...p.d.map(x => +x.toFixed(2))]) });
+    $('#swMsg').innerHTML = `목표 ${AR[this.target]} → ${tag('A', sw.A)} · ${tag('B', sw.B)} · ${tag('C', sw.C)}${extra}`;
+    if (robot) { const ok = [sw.A, sw.B, sw.C].includes(this.target); robot.beep(ok ? 880 : 220, ok ? 80 : 140); }
     renderCM();
     if (this.auto) { this.n++; setTimeout(() => this.nextAuto(), 650); }
   }
 };
-$$('.dirbtns button').forEach(b => b.addEventListener('click', () => { swingTest.auto = false; swingTest.setTarget(b.dataset.d); $('#swMsg').textContent = `${TO[b.dataset.d]} 휘둘러 보세요 (연습 모드)`; }));
+$$('.dirbtns button').forEach(b => b.addEventListener('click', () => { swingTest.auto = false; ai.training = false; swingTest.setTarget(b.dataset.d); $('#swMsg').textContent = `${TO[b.dataset.d]} 휘둘러 보세요 (연습 모드)`; }));
 $('#swAuto').addEventListener('click', () => swingTest.startAuto());
-$('#swClear').addEventListener('click', () => { swingTest.log = []; sig.sat = 0; renderCM(); });
+$('#swTrain').addEventListener('click', () => swingTest.startTrain());
+$('#swForget').addEventListener('click', () => { ai.ex = []; ai.save(); renderAI(); renderCM(); toast('AI 학습을 지웠어요.'); });
+$('#swClear').addEventListener('click', () => { swingTest.log = []; sig.sat = 0; sig.wraps = 0; renderCM(); });
 $('#swSens').value = cfg.sens; $('#swSensV').textContent = cfg.sens.toFixed(2) + ' g';
 $('#swSens').addEventListener('input', e => { cfg.sens = +e.target.value; $('#swSensV').textContent = cfg.sens.toFixed(2) + ' g'; saveCfg(); });
 $('#swRange').checked = cfg.gravityRange > 0; $('#swRangeSel').value = cfg.gravityRange;
-const applyRange = () => { cfg.gravityRange = $('#swRange').checked ? +$('#swRangeSel').value : 0; saveCfg(); if (robot) robot.gravityRange = cfg.gravityRange; toast('측정 범위를 바꿨어요. 1g 기준값이 달라지므로 ② 축 자동 맞추기를 다시 해 주세요.'); };
+const applyRange = () => { cfg.gravityRange = $('#swRange').checked ? +$('#swRangeSel').value : 0; saveCfg(); if (robot) robot.gravityRange = cfg.gravityRange; resetSignal(); toast('측정 범위를 바꿨어요. 1g 기준값이 달라지므로 ② 축 자동 맞추기를 다시 해 주세요.'); };
 $('#swRange').addEventListener('change', applyRange); $('#swRangeSel').addEventListener('change', () => { if ($('#swRange').checked) applyRange(); });
+function renderAI() { $('#aiInfo').textContent = ai.training ? `학습 중 ${ai.i} / ${ai.queue.length}` : ai.ex.length ? `학습한 동작 ${ai.ex.length}개` : '아직 학습 전'; }
 function renderCM() {
-  for (const [id, key, accId] of [['#cmA', 'a', '#accA'], ['#cmB', 'b', '#accB']]) {
-    const L = swingTest.log; let ok = 0;
-    let h = '<tr><th>목표 \\ 인식</th>' + DIRS.map(d => `<th>${AR[d]}</th>`).join('') + '</tr>';
-    for (const w of DIRS) {
-      h += `<tr><th>${AR[w]} ${KO[w]}</th>` + DIRS.map(g => { const n = L.filter(r => r.want === w && r[key] === g).length; if (w === g) ok += n; return `<td class="${n ? (w === g ? 'diag' : 'off') : ''}">${n || ''}</td>`; }).join('') + '</tr>';
-    }
-    $(id).innerHTML = h;
-    $(accId).innerHTML = L.length ? `— <span class="${ok / L.length >= .9 ? 'ok' : ok / L.length >= .7 ? 'gd' : 'bad'}">${Math.round(ok / L.length * 100)}%</span> (${ok}/${L.length})` : '';
-  }
-  $('#satInfo').textContent = sig.sat ? `· 센서 최대치(±2g)에 닿은 스윙: ${sig.sat}번` : '';
+  const L = swingTest.log;
+  $('#cms').innerHTML = METHODS.map(([key, name]) => {
+    const cols = key === 'B' ? [...DIRS, 'none'] : DIRS;
+    const valid = key === 'C' ? L.filter(r => r.C !== 'untrained') : L;
+    const ok = valid.filter(r => r[key] === r.want).length;
+    const acc = valid.length ? Math.round(ok / valid.length * 100) : null;
+    let h = `<div style="flex:1;min-width:260px"><div class="resline">${key}. ${name} ${acc == null ? '<span class="muted small">— ' + (key === 'C' && L.length ? 'AI 학습 후에 계산돼요' : '기록 없음') + '</span>' : `— <span class="${acc >= 90 ? 'ok' : acc >= 70 ? 'gd' : 'bad'}">${acc}%</span> <span class="muted small">(${ok}/${valid.length})</span>`}</div>`;
+    h += '<table class="t cm"><tr><th>목표＼인식</th>' + cols.map(d => `<th>${d === 'none' ? '없음' : AR[d]}</th>`).join('') + '</tr>';
+    for (const w of DIRS) h += `<tr><th>${AR[w]} ${KO[w]}</th>` + cols.map(g => { const n = valid.filter(r => r.want === w && r[key] === g).length; return `<td class="${n ? (w === g ? 'diag' : 'off') : ''}">${n || ''}</td>`; }).join('') + '</tr>';
+    return h + '</table></div>';
+  }).join('');
+  $('#satInfo').textContent = `· 센서 새 값: 초당 ${sig.rate.toFixed(0)}회 · ±2g 넘침 보정 ${sig.wraps}번 · 최대치 도달 스윙 ${sig.sat}번`;
 }
 function drawSwing(sw) {
   const c = $('#swCv'), g = c.getContext('2d'), W = c.width, cx = W / 2, cy = W / 2, S = W * .42 / 3;   // 3g = 원 끝
@@ -767,28 +859,35 @@ function drawSwing(sw) {
   g.fillText('위', cx, 36); g.fillText('아래', cx, W - 12); g.fillText('왼쪽', 44, cy + 10); g.fillText('오른쪽', W - 54, cy + 10);
   if (swingTest.target) { const d = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[swingTest.target]; g.fillStyle = 'rgba(255,210,120,.18)'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 3 * S, Math.atan2(d[1], d[0]) - Math.PI / 4, Math.atan2(d[1], d[0]) + Math.PI / 4); g.closePath(); g.fill(); }
   if (!sw) return;
+  const P = v => [cx + clamp(v[0], -3, 3) * S, cy - clamp(v[1], -3, 3) * S];
   g.strokeStyle = '#28e7fa'; g.lineWidth = 4; g.beginPath();
-  sw.trace.forEach((v, i) => { const x = cx + clamp(v[0], -3, 3) * S, y = cy - clamp(v[1], -3, 3) * S; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
-  sw.trace.forEach((v, i) => { g.fillStyle = i === 0 ? '#ffd278' : 'rgba(40,231,250,.8)'; g.beginPath(); g.arc(cx + clamp(v[0], -3, 3) * S, cy - clamp(v[1], -3, 3) * S, i === 0 ? 10 : 5, 0, Math.PI * 2); g.fill(); });
-  const arrow = (v, col) => { g.strokeStyle = col; g.lineWidth = 7; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + v[0] * 2.6 * S, cy - v[1] * 2.6 * S); g.stroke(); };
-  arrow(sw.sum, '#ffd278'); arrow(sw.peakV, '#9778ff');
+  sw.trace.forEach((p, i) => { const [x, y] = P(p.d); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  sw.trace.forEach((p, i) => { const [x, y] = P(p.d); g.fillStyle = i === 0 ? '#ffd278' : 'rgba(40,231,250,.8)'; g.beginPath(); g.arc(x, y, i === 0 ? 10 : 5, 0, Math.PI * 2); g.fill(); });
+  const arrow = (v, col, dash) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = 7; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + v[0] * 2.6 * S, cy - v[1] * 2.6 * S); g.stroke(); g.setLineDash([]); };
+  arrow(sw.startV, '#ffd278');
+  // 기울기 변화 화살표: 좌우 기울기 → 가로, 앞뒤 기울기 → 세로 (앞으로 숙이면 '아래')
+  const tv = [clamp(sw.dRoll / 45, -1.1, 1.1), clamp(-sw.dPitch / 45, -1.1, 1.1)];
+  arrow(tv, '#f14ddd', [14, 10]);
 }
 
 /* =====================================================================
    ⑤ 기록
    ===================================================================== */
 function buildLog() {
-  const L = swingTest.log, acc = k => L.length ? Math.round(L.filter(r => r.want === r[k]).length / L.length * 100) + '%' : '-';
+  const L = swingTest.log, acc = k => { const v = k === 'C' ? L.filter(r => r.C !== 'untrained') : L; return v.length ? Math.round(v.filter(r => r.want === r[k]).length / v.length * 100) + '%' : '-'; };
+  const tot = sig.uniq + sig.dup;
   const lines = [
-    '=== 햄스터S 방향 테스트 기록 ===', `날짜: ${new Date().toLocaleString('ko-KR')}`,
+    '=== 햄스터S 방향 테스트 기록 v2 ===', `날짜: ${new Date().toLocaleString('ko-KR')}`,
     `축 설정: 좌우=${cfg.axes[0].inv ? '-' : '+'}${'XYZ'[cfg.axes[0].src]}, 위아래=${cfg.axes[1].inv ? '-' : '+'}${'XYZ'[cfg.axes[1].src]}, 앞뒤=${cfg.axes[2].inv ? '-' : '+'}${'XYZ'[cfg.axes[2].src]}`,
     `1g 기준값: ${cfg.G || '보정 전'} · 감도: ${cfg.sens}g · 측정범위 설정: ${cfg.gravityRange}`,
+    `센서: 새 값 초당 ${sig.rate.toFixed(1)}회 · 반복 패킷 비율 ${tot ? Math.round(sig.dup / tot * 100) : 0}% · 넘침 보정 ${sig.wraps}번 · 최대치 도달 ${sig.sat}번`,
     `자동 맞추기 원시값: ${axisWiz.res.up ? JSON.stringify(Object.fromEntries(Object.entries(axisWiz.res).map(([k, v]) => [k, v.map(Math.round)]))) : '없음'}`,
     `기울이기 테스트: ${tiltTest.results.length ? tiltTest.results.map(r => `${r.want}->${r.got}${r.timeout ? '(시간초과)' : ''}`).join(', ') : '없음'}`,
-    `휘두르기: ${L.length}회 · 처음 방향 정확도 ${acc('a')} · 가장 센 순간 정확도 ${acc('b')} · 최대치 도달 ${sig.sat}회`,
-    '', '목표 | 처음 | 센순간 | 최대(g) | 처음 3샘플 방향(x,y,z) | 궤적(x,y)…'
+    `AI 학습 동작: ${ai.ex.length}개 (${DIRS.map(d => d + ':' + ai.ex.filter(e => e.dir === d).length).join(' ')})`,
+    `휘두르기: ${L.length}회 · A 처음 방향 ${acc('A')} · B 기울기 변화 ${acc('B')} · C AI 학습 ${acc('C')}`,
+    '', '목표 | A | B | C | 최대(g) | 기울기변화(좌우°,앞뒤°) | 처음방향(x,y,z) | 궤적[ms,x,y,z]…'
   ];
-  for (const r of L.slice(-30)) lines.push(`${r.want} | ${r.a} | ${r.b} | ${r.peak}${r.sat ? '*' : ''} | ${r.sum.join(',')} | ${r.trace.map(v => v[0] + ',' + v[1]).join(' ')}`);
+  for (const r of L.slice(-30)) lines.push(`${r.want} | ${r.A} | ${r.B} | ${r.C} | ${r.peak}${r.sat ? '*' : ''}${r.wrapped ? 'w' : ''} | ${r.dRoll},${r.dPitch} | ${r.sv.join(',')} | ${r.trace.map(v => v.join(',')).join(' ')}`);
   return lines.join('\n');
 }
 $('#logRefresh').addEventListener('click', () => $('#logTxt').value = buildLog());
@@ -815,8 +914,8 @@ function loop(now) {
   if (now - uiT > 120) { uiT = now; renderBars(); renderConn(); }
   requestAnimationFrame(loop);
 }
-axisWiz.render(); renderAxisTable(); renderCM(); drawSwing(null); requestAnimationFrame(loop);
-window.__t = { cfg, sig, axisWiz, tiltTest, swingTest, get robot() { return robot; }, get mock() { return mockPort; } };
+axisWiz.render(); renderAxisTable(); renderCM(); renderAI(); drawSwing(null); requestAnimationFrame(loop);
+window.__t = { cfg, sig, ai, axisWiz, tiltTest, swingTest, get robot() { return robot; }, get mock() { return mockPort; } };
 </script>
 </body>
 </html>
