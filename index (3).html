@@ -1,0 +1,1586 @@
+﻿<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>과학실험 대시보드 (미리보기)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// 안드로이드 태블릿(갤럭시 탭 등)용 USB 시리얼: WebUSB 로 이지메이커 보드(CH340 칩, 또는 CDC-ACM 보드)를 직접 열어
+// Web Serial 의 포트와 같은 모양(open·close·readable·writable·setSignals)으로 돌려준다.
+// 안드로이드 Chrome 은 Web Serial 이 없거나(147 이하), 있어도 USB 보드를 목록에 보여 주지 않으므로 이 길을 쓴다.
+// CH340 설정 순서는 usb-serial-for-android(MIT)의 Ch34xSerialDriver 와 리눅스 ch341 드라이버를 따랐다.
+(function () {
+  if (window.ezUsbSerial) return;
+  var CH34X = 0x1a86;
+  var FILTERS = [{ vendorId: CH34X }, { vendorId: 0x2341 }, { vendorId: 0x2a03 }, { vendorId: 0x1b4f }, { classCode: 0x02 }, { classCode: 0x0a }];
+  var android = /Android/i.test(navigator.userAgent || "");
+
+  function UsbPort(dev) { this.dev = dev; this._r = null; this._w = null; this._open = false; this._dtr = false; this._rts = false; }
+  UsbPort.prototype.getInfo = function () { return { usbVendorId: this.dev.vendorId, usbProductId: this.dev.productId }; };
+
+  UsbPort.prototype._vendorOut = function (req, val, idx) { return this.dev.controlTransferOut({ requestType: "vendor", recipient: "device", request: req, value: val & 0xffff, index: idx & 0xffff }); };
+  UsbPort.prototype._vendorIn = function (req, val, idx) { return this.dev.controlTransferIn({ requestType: "vendor", recipient: "device", request: req, value: val, index: idx }, 2); };
+  UsbPort.prototype._classOut = function (req, val, data) { return this.dev.controlTransferOut({ requestType: "class", recipient: "interface", request: req, value: val, index: this.ctrlIf }, data); };
+
+  UsbPort.prototype._chBaud = function (baud) {
+    var factor, div;
+    if (baud === 921600) { div = 7; factor = 0xf300; }
+    else {
+      factor = Math.floor(1532620800 / baud); div = 3;
+      while (factor > 0xfff0 && div > 0) { factor >>= 3; div--; }
+      if (factor > 0xfff0) throw new Error("unsupported baud rate " + baud);
+      factor = 0x10000 - factor;
+    }
+    div |= 0x80;
+    var self = this;
+    return this._vendorOut(0x9a, 0x1312, (factor & 0xff00) | div).then(function () { return self._vendorOut(0x9a, 0x0f2c, factor & 0xff); });
+  };
+
+  UsbPort.prototype.open = async function (opt) {
+    if (this._open) throw new DOMException("The port is already open.", "InvalidStateError");
+    var d = this.dev, baud = (opt && opt.baudRate) || 9600;
+    if (!d.opened) await d.open();
+    if (d.configuration === null) await d.selectConfiguration(1);
+    var ifs = d.configuration.interfaces, dataIf = null, ctrlIf = null;
+    this.ch = d.vendorId === CH34X;
+    for (var i = 0; i < ifs.length; i++) {
+      var a = ifs[i].alternates[0];
+      if (a.interfaceClass === 0x02) ctrlIf = ifs[i].interfaceNumber;
+      var hasBulk = a.endpoints.some(function (e) { return e.type === "bulk"; });
+      if (hasBulk && dataIf === null && (this.ch || a.interfaceClass === 0x0a || a.interfaceClass === 0xff)) dataIf = ifs[i];
+    }
+    if (!dataIf) throw new DOMException("No serial interface on this USB device.", "NotFoundError");
+    this.ctrlIf = ctrlIf === null ? dataIf.interfaceNumber : ctrlIf;
+    var eps = dataIf.alternates[0].endpoints;
+    this.epIn = eps.filter(function (e) { return e.type === "bulk" && e.direction === "in"; })[0];
+    this.epOut = eps.filter(function (e) { return e.type === "bulk" && e.direction === "out"; })[0];
+    try {
+      if (ctrlIf !== null && ctrlIf !== dataIf.interfaceNumber) await d.claimInterface(ctrlIf);
+      await d.claimInterface(dataIf.interfaceNumber);
+    } catch (e) { var err = new DOMException("Failed to open serial port.", "InvalidStateError"); err.cause = e; throw err; }
+    this._claimed = [dataIf.interfaceNumber].concat(ctrlIf !== null && ctrlIf !== dataIf.interfaceNumber ? [ctrlIf] : []);
+    if (this.ch) {
+      await this._vendorIn(0x5f, 0, 0);
+      await this._vendorOut(0xa1, 0, 0);
+      await this._chBaud(baud);
+      await this._vendorIn(0x95, 0x2518, 0);
+      await this._vendorOut(0x9a, 0x2518, 0xc3); // 8N1, 받기·보내기 켜기
+      await this._vendorIn(0x95, 0x0706, 0);
+      await this._vendorOut(0xa1, 0x501f, 0xd90a);
+      await this._chBaud(baud);
+    } else {
+      var lc = new Uint8Array([baud & 0xff, (baud >> 8) & 0xff, (baud >> 16) & 0xff, (baud >> 24) & 0xff, 0, 0, 8]);
+      try { await this._classOut(0x20, 0, lc); } catch (e) { }
+    }
+    this._open = true;
+    await this.setSignals({ dataTerminalReady: true, requestToSend: true });
+  };
+
+  UsbPort.prototype.setSignals = async function (s) {
+    if (!this._open) throw new DOMException("The port is closed.", "InvalidStateError");
+    if (s && "dataTerminalReady" in s) this._dtr = !!s.dataTerminalReady;
+    if (s && "requestToSend" in s) this._rts = !!s.requestToSend;
+    if (this.ch) await this._vendorOut(0xa4, ~((this._dtr ? 0x20 : 0) | (this._rts ? 0x40 : 0)), 0);
+    else { try { await this._classOut(0x22, (this._dtr ? 1 : 0) | (this._rts ? 2 : 0)); } catch (e) { } }
+  };
+  UsbPort.prototype.getSignals = async function () { return { dataCarrierDetect: false, clearToSend: false, ringIndicator: false, dataSetReady: false }; };
+
+  Object.defineProperty(UsbPort.prototype, "readable", { get: function () {
+    if (!this._open) return null;
+    if (this._r) return this._r;
+    var self = this, stopped = false, n = this.epIn.endpointNumber, size = this.epIn.packetSize || 64;
+    var rs = new ReadableStream({
+      pull: async function (ctl) {
+        while (!stopped) {
+          var r;
+          try { r = await self.dev.transferIn(n, size); }
+          catch (e) { if (stopped || !self._open) { try { ctl.close(); } catch (x) { } if (self._r === rs) self._r = null; return; } throw e; }
+          if (r.status === "stall") { try { await self.dev.clearHalt("in", n); } catch (x) { } continue; }
+          if (r.data && r.data.byteLength) { ctl.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength).slice()); return; }
+        }
+      },
+      cancel: function () { stopped = true; if (self._r === rs) self._r = null; }
+    }, { highWaterMark: 0 });
+    rs._stop = function () { stopped = true; };
+    return (this._r = rs);
+  } });
+
+  Object.defineProperty(UsbPort.prototype, "writable", { get: function () {
+    if (!this._open) return null;
+    if (this._w) return this._w;
+    var self = this, n = this.epOut.endpointNumber;
+    var ws = new WritableStream({
+      write: async function (chunk) {
+        var buf = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk.buffer ? chunk.buffer : chunk);
+        for (var o = 0; o < buf.length; o += 64) await self.dev.transferOut(n, buf.subarray(o, o + 64));
+      },
+      close: function () { if (self._w === ws) self._w = null; },
+      abort: function () { if (self._w === ws) self._w = null; }
+    });
+    return (this._w = ws);
+  } });
+
+  UsbPort.prototype.close = async function () {
+    if (!this._open) return;
+    if (this._r && this._r._stop) this._r._stop();
+    try { await this.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { }
+    this._open = false; this._r = null; this._w = null;
+    var d = this.dev;
+    for (var i = 0; i < (this._claimed || []).length; i++) { try { await d.releaseInterface(this._claimed[i]); } catch (e) { } }
+    try { await d.close(); } catch (e) { }
+  };
+  UsbPort.prototype.forget = function () { return this.dev.forget ? this.dev.forget() : Promise.resolve(); };
+
+  var ports = [];
+  function wrap(dev) { for (var i = 0; i < ports.length; i++) if (ports[i].dev === dev) return ports[i]; var p = new UsbPort(dev); ports.push(p); return p; }
+
+  window.ezUsbSerial = {
+    // 이 기기에서 WebUSB 길을 써야 하는가: 안드로이드이거나, Web Serial 이 아예 없을 때
+    shouldUse: function () { return !!navigator.usb && (android || !navigator.serial); },
+    android: android,
+    requestPort: function () {
+      return navigator.usb.requestDevice({ filters: FILTERS }).then(wrap, function (e) {
+        if (e && e.name === "NotFoundError") throw new DOMException("No port selected by the user.", "NotFoundError");
+        throw e;
+      });
+    },
+    getPorts: function () { return navigator.usb.getDevices().then(function (ds) { return ds.map(wrap); }); }
+  };
+})();
+// ezRequestSerialPort(): 태블릿(갤럭시 탭의 '데스크톱 사이트' 모드 포함)은 WebUSB, 그 밖은 Web Serial 로 보드를 고른다.
+// 리눅스 계열에서 Web Serial 목록에 보드가 없었으면 다음 클릭부터 WebUSB 로 찾는다.
+(function () {
+  var UA = navigator.userAgent || "", UAP = (navigator.userAgentData && navigator.userAgentData.platform) || "";
+  var tablet = /Android/i.test(UA) || /Android/i.test(UAP) || (/Linux/i.test(UA) && !/CrOS/i.test(UA) && navigator.maxTouchPoints > 1);
+  var linuxLike = /Linux|Android/i.test(UA) && !/CrOS/i.test(UA);
+  var usbNext = false;
+  var RETRY = /^ko/.test(document.documentElement.lang || "")
+    ? "보드가 목록에 없었다면 버튼을 한 번 더 누르세요. 이번에는 USB 방식으로 찾습니다."
+    : "If the board was not in the list, tap the button once more. This time it will search over USB.";
+  window.ezRequestSerialPort = function () {
+    if (navigator.usb && window.ezUsbSerial && (tablet || !navigator.serial || usbNext)) return window.ezUsbSerial.requestPort();
+    return navigator.serial.requestPort().catch(function (e) {
+      if (e && e.name === "NotFoundError" && linuxLike && navigator.usb) { usbNext = true; alert(RETRY); }
+      throw e;
+    });
+  };
+})();
+</script>
+<style>
+:root{--bg:#eef2f7;--card:#fff;--ink:#1a2433;--soft:#4b5a6e;--faint:#8595a8;--rule:#dde4ec;--accent:#1567d2;--asoft:#e3eefc;--teal:#0c8f8f;--tang:#c4600e;--tangl:#eccfa8;--ok:#1d9a4e;--dg:#d13c3c;
+ --rad:14px;--radsm:9px;--bd:1.5px;--shadow:0 1px 3px rgba(20,35,60,.06),0 10px 24px -18px rgba(20,35,60,.3);--fs:16px;--bdst:solid;--modbg:var(--card);--surf:#f4f7fb;--field:#fff;--conth:#a05512;--contbg:#fffdfa}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:'Noto Sans KR','Pretendard Variable',Pretendard,system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;font-size:var(--fs)}
+.wrap{max-width:1300px;margin:0 auto;padding:14px}
+/* 상단바 / 헤더 모듈 — 목업 스타일: 파란 그라디언트 바 (테마 색에 맞춰 적응) */
+.topbar,.mod:has(>.hdr){display:flex;align-items:center;gap:8px;background:var(--accent);border:none;border-radius:16px;padding:13px 18px;margin-bottom:10px;box-shadow:var(--shadow);flex-wrap:wrap;color:#fff;overflow:hidden}
+.topbar .htitle,.mod:has(>.hdr) .htitle{color:#fff;font-size:17px}
+.topbar .hlogo,.mod:has(>.hdr) .hlogo{filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))}
+.topbar .badge,.mod:has(>.hdr) .badge{background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.3)}
+.topbar .badge.on,.mod:has(>.hdr) .badge.on{background:#e2f5e9;color:var(--ok);border-color:#bfe6cd}
+.topbar .badge.demo,.mod:has(>.hdr) .badge.demo{background:rgba(255,255,255,.92);color:#0d4fa6;border-color:transparent}
+.topbar .pbtn,.mod:has(>.hdr) .pbtn{box-shadow:0 2px 8px rgba(0,12,45,.24)}
+.topbar .pbtn.blue,.mod:has(>.hdr) .pbtn.blue{background:rgba(255,255,255,.2)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);grid-auto-rows:74px;gap:10px}
+.mod{background:var(--modbg);border:var(--bd) var(--bdst) var(--rule);border-radius:var(--rad);box-shadow:var(--shadow);padding:9px 12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.mod.content{border-color:var(--tang)}
+.mod.dim{opacity:.35}
+.mod h4{margin:0 0 6px;font-size:12px;font-weight:800;color:var(--soft);display:flex;gap:6px;align-items:center;flex:none}
+.mod.content{background:var(--contbg)}
+.mod.content h4{color:var(--conth)}
+.mbody{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.mbody.center{align-items:center;justify-content:center;overflow:hidden}
+.hdr{display:flex;align-items:center;gap:8px;width:100%;height:100%;flex-wrap:wrap}
+.hlogo{font-size:20px}.htitle{font-size:15.5px;font-weight:850}.sp{flex:1}
+.badge{font-size:11px;font-weight:800;border-radius:999px;padding:3px 10px;background:var(--surf);color:var(--faint);border:1px solid var(--rule);white-space:nowrap}
+.badge.on{background:#e2f5e9;color:var(--ok);border-color:#bfe6cd}
+.badge.demo{background:var(--asoft);color:var(--accent);border-color:#b9d2f2}
+.pbtn{border:none;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:750;color:#fff;cursor:pointer;font-family:inherit;white-space:nowrap}
+.pbtn:active{transform:scale(.96)}
+.pbtn.green{background:var(--ok)}.pbtn.dark{background:#334155}.pbtn.gray{background:#64748b}.pbtn.yellow{background:#d97706}.pbtn.blue{background:var(--accent)}.pbtn.tang{background:var(--tang)}
+.rowline{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+select,input[type=text],input[type=number]{font-family:inherit;font-size:12.5px;border:1.5px solid var(--rule);border-radius:7px;padding:5px 8px;background:var(--field);color:var(--ink);max-width:100%}
+select:focus,input:focus{outline:none;border-color:var(--accent)}
+.gval{font-size:19px;font-weight:850;color:var(--accent);line-height:1.25;flex:none;text-align:center}
+.gval small{font-size:10.5px;color:var(--faint);font-weight:650;display:block}
+.gsvg{width:100%;flex:1;min-height:0}
+.cwrap{flex:1;min-height:0;position:relative}
+.cwrap canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+.tbl{flex:1;overflow:auto}
+.tbl table{width:100%;border-collapse:collapse;font-size:11.5px}
+.tbl th{position:sticky;top:0;background:var(--surf);color:var(--soft);padding:4px 6px;text-align:center;font-size:10.5px}
+.tbl td{padding:3px 6px;border-bottom:1px solid #f0f3f7;text-align:center}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;flex:1;overflow:auto;align-content:start}
+.statcard{background:var(--surf);border-radius:8px;padding:6px 8px;font-size:10.5px}
+.statcard b{display:block;font-size:11.5px;margin-bottom:2px}
+.statcard span{display:inline-block;margin-right:7px;color:var(--soft)}
+/* 분석 오버레이 (두 점 분석·구간 통계) — science_1_basic 마커 스타일 참고 */
+.anl-layer{position:absolute;inset:0;pointer-events:none;z-index:5}
+.anl-vline{position:absolute;top:8px;bottom:0;width:0;border-left:2px dashed #7c5cf6}
+.anl-vline .anl-dot{position:absolute;top:-8px;left:-8px;width:15px;height:15px;border-radius:50%;background:#7c5cf6;color:#fff;font-size:8.5px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.anl-top{position:absolute;top:8px;height:0;border-top:2px solid #7c5cf6;opacity:.75}
+.anl-slope{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+/* 센서 칩의 축 번호 — 글자색을 그 축의 눈금·그래프 선 색과 맞춘다 */
+.chip .ax{font-style:normal;font-weight:900;letter-spacing:-.02em;cursor:pointer}
+.chip .ax:not(:empty){margin-left:4px;padding:0 4px;border-radius:999px;background:var(--card);border:1.2px solid currentColor}
+.chip .ax:hover{filter:brightness(.85)}
+.anl-region{position:absolute;top:0;bottom:0;background:rgba(21,103,210,.13);border-left:2px dashed #1567d2;border-right:2px dashed #1567d2}
+.anl-region.saved{background:rgba(21,103,210,.06);border-left-style:dotted;border-right-style:dotted}
+.anl-badge{position:absolute;top:1px;transform:translateX(-50%);background:var(--card);border:1.5px solid #7c5cf6;color:#7c5cf6;font-size:10px;font-weight:800;border-radius:999px;padding:1px 8px;pointer-events:auto;cursor:pointer;box-shadow:0 2px 6px rgba(124,92,246,.3);white-space:nowrap;z-index:7}
+.anl-badge.rg{border-color:#1567d2;color:#1567d2;box-shadow:0 2px 6px rgba(21,103,210,.3)}
+.anlcard{position:absolute;left:6px;top:24px;background:var(--card);border:1.5px solid #cdd0f0;border-radius:10px;box-shadow:0 8px 24px -8px rgba(50,50,90,.4);padding:8px 10px;pointer-events:auto;z-index:8;max-width:94%;overflow:auto}
+.anl-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;margin-bottom:5px;white-space:nowrap}
+.anl-sub{font-weight:700;color:var(--soft);font-size:10px}
+.anl-x{border:none;background:transparent;color:#b8c4d2;cursor:pointer;font-size:12px;padding:0 2px}
+.anl-x:hover{color:var(--dg)}
+.anl-t{border-collapse:collapse;font-size:10.5px}
+.anl-t th{color:var(--faint);font-weight:800;padding:2px 8px;text-align:right;border-bottom:1px solid var(--rule)}
+.anl-t td{padding:2px 8px;text-align:right;font-weight:700}
+.anl-t td:first-child,.anl-t th:first-child{text-align:left}
+.devlist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.bscard{background:var(--surf);border:1px solid var(--rule);border-radius:9px;padding:6px 8px}
+.bsno{flex:none;width:17px;height:17px;border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.cdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.devrow{display:flex;align-items:center;gap:6px;background:var(--surf);border:1px solid var(--rule);border-radius:8px;padding:4px 8px;font-size:11px;font-weight:650}
+.devrow .dst{margin-left:auto;font-size:9.5px;color:var(--ok);font-weight:800;white-space:nowrap}
+.devrow .dvx{border:none;background:transparent;color:#b8c4d2;cursor:pointer;font-size:11px;padding:1px 3px}
+.devrow .dvx:hover{color:var(--dg)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start}
+.chip{font-size:11px;font-weight:750;border-radius:999px;padding:4px 10px;background:var(--surf);color:var(--faint);border:1.5px solid var(--rule);cursor:pointer}
+.chip.on{background:var(--asoft);color:#0d4fa6;border-color:#b9d2f2}
+textarea{width:100%;border:1.5px solid var(--rule);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:12.5px;resize:none}
+.wsq{font-size:12.5px;margin:7px 0 4px;line-height:1.5}
+.wsq b{color:var(--tang)}
+.ws-item-box{border-bottom:1px dashed var(--tangl);padding-bottom:8px;margin-bottom:4px}
+.oxbtn{width:34px;height:34px;border-radius:50%;border:2px solid var(--rule);background:var(--field);font-weight:900;font-size:15px;cursor:pointer;color:var(--soft)}
+.oxbtn.on{border-color:var(--tang);background:var(--tang);color:#fff}
+.fillt{width:100%;border-collapse:collapse;font-size:11px}
+.fillt th{background:var(--surf);padding:3px;font-size:10px;color:var(--conth);border:1px solid var(--tangl)}
+.fillt td{border:1px solid var(--tangl);padding:2px}
+.fillt input{width:100%;border:none;font-size:11px;padding:2px 4px;background:transparent;font-family:inherit}
+.wpz{border:1.5px dashed var(--tang);border-radius:8px;padding:8px;font-size:11px;color:var(--faint);text-align:center;cursor:text;background:var(--contbg);margin-top:4px}
+.wpz:focus{outline:2px solid var(--tang)}
+.wpz.on{border-color:var(--tang);color:var(--tang);background:#fdf1e4}
+.wimgs{display:flex;flex-direction:column}
+.wimg-row{display:flex;gap:8px;align-items:flex-start;border-bottom:1px dashed var(--tangl);padding:7px 0}
+.wimg-box{position:relative;flex:none;max-width:100%}
+.wimg-box img{width:100%;display:block;border-radius:6px}
+.wimg-rs{position:absolute;right:-5px;top:8%;bottom:8%;width:10px;cursor:ew-resize;border-right:3px solid rgba(196,96,14,.35);border-radius:3px;touch-action:none}
+.wimg-rs:hover{border-right-color:var(--tang)}
+.wimg-cap{flex:1;min-width:90px;border:none;border-bottom:1.5px dashed var(--tangl);font-size:12px;padding:4px 2px;font-family:inherit;background:transparent;color:var(--ink)}
+.wimg-cap:focus{outline:none;border-bottom-color:var(--tang)}
+.wimg-del{flex:none;border:none;background:#fdeaea;color:var(--dg);border-radius:50%;width:20px;height:20px;cursor:pointer;font-size:11px;line-height:1}
+.wextra{border:2px dashed var(--tang);border-radius:10px;padding:18px 12px;text-align:center;font-size:12.5px;font-weight:750;color:var(--conth);background:var(--contbg)}
+.wextra small{display:block;font-weight:600;color:var(--faint);margin-top:4px;font-size:10.5px}
+.ws-textbox{font-size:13px;line-height:1.7;color:var(--ink);white-space:normal;padding:2px}
+.ws-imgbox{padding:2px}
+.ws-imgbox img{display:block;max-width:100%;height:auto;border-radius:6px}
+.ws-imgbox.empty{font-size:12px;color:var(--faint);text-align:center;padding:20px 12px}
+/* 테두리 표시 끄기 = 패널(카드) 테두리·배경·그림자·제목을 감춰 내용만 보이게 */
+.mod.mod-plain{border:0;background:transparent;box-shadow:none;padding:2px}
+.mod.mod-plain>h4{display:none}
+.mod.mod-plain .mbody{overflow:visible}
+.stu-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-top:2px}
+.stu-grid label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:800;color:var(--conth)}
+.stu-grid input{border:1px solid var(--tangl);border-radius:7px;padding:5px 8px;font-size:12px;font-family:inherit;font-weight:500;color:var(--ink)}
+.ws-info{border-bottom:2px solid var(--tangl);padding-bottom:6px;margin-bottom:8px}
+.ws-info>b{font-size:13px;color:var(--conth)}
+/* 시간 탐색 바 — science_1_basic의 live-scroll-bar와 동일 구조 */
+.lsbar{display:flex;align-items:center;gap:7px;padding:5px 8px;margin-top:5px;background:var(--surf);border:1.5px solid var(--rule);border-radius:9px;flex:none}
+.ls-lbl{font-size:10.5px;font-weight:800;color:var(--soft);white-space:nowrap}
+.ls-info{font-size:10px;font-weight:700;color:var(--ink);background:var(--card);padding:2px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap;text-align:center}
+.ls-info.live{color:var(--ok);background:#e2f5e9;border-color:#7de0ab}
+.ls-btn{font-size:10.5px;padding:3px 8px;border-radius:7px;font-weight:800;border:1.5px solid var(--rule);background:var(--card);color:var(--soft);cursor:pointer;white-space:nowrap;flex:none;font-family:inherit}
+.ls-btn:hover{background:var(--asoft);color:var(--accent);border-color:var(--accent)}
+.ls-btn.live{background:var(--ok);color:#fff;border-color:var(--ok)}
+.ls-btn:disabled{opacity:.45;cursor:not-allowed}
+.gbtn{border:1px solid var(--rule);background:var(--card);border-radius:7px;font-size:12px;padding:3px 8px;cursor:pointer;line-height:1.3}
+.gbtn:hover{border-color:var(--accent);background:var(--asoft)}
+.mod.mod-max{position:fixed;left:2vw;top:2vh;width:96vw;height:94vh;z-index:400;box-shadow:0 24px 70px rgba(10,20,40,.45)}
+.mod.ws-open{height:auto;min-height:100%;align-self:start;z-index:6;position:relative;box-shadow:0 14px 40px -10px rgba(160,85,18,.35)}
+.mod.ws-open .mbody{overflow:visible}
+.rs{position:relative;flex:1;min-width:90px;height:22px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none}
+.rs .rs-track{position:absolute;left:8px;right:8px;top:50%;height:5px;background:#dde3f3;transform:translateY(-50%);border-radius:3px}
+.rs .rs-bar{position:absolute;top:50%;height:9px;background:linear-gradient(90deg,var(--accent),var(--ok));transform:translateY(-50%);border-radius:5px;cursor:grab;box-shadow:0 1px 5px rgba(21,103,210,.25);z-index:1}
+.rs.dragging .rs-bar{cursor:grabbing}
+.rs .rs-thumb{position:absolute;top:50%;width:16px;height:16px;background:#fff;border:2.5px solid var(--accent);border-radius:50%;transform:translate(-50%,-50%);cursor:ew-resize;box-shadow:0 2px 6px rgba(0,0,0,.12);z-index:2}
+.rs .rs-thumb:hover{transform:translate(-50%,-50%) scale(1.15)}
+.rs .rs-thumb.rs-right{border-color:var(--ok)}
+.rs.disabled{opacity:.4;pointer-events:none}
+#toastX{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1a2433;color:#fff;border-radius:10px;padding:9px 20px;font-size:13px;font-weight:650;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+#toastX.show{opacity:1}
+@media print{#toastX{display:none!important}}
+@media(max-width:820px){.grid{display:flex;flex-direction:column}.mod{min-height:135px}}
+/* ===== 미리보기 가독성 보정: 산출물(생성 프롬프트)의 최소 글자 크기 기준에 맞춰
+   내부 작은 글자를 상향 조정. 12px 미만을 없애고 본문·표·통계를 읽기 좋게. ===== */
+.mod h4{font-size:13.5px}
+.htitle{font-size:17px}
+.gval{font-size:22px}.gval small{font-size:12px}
+.badge{font-size:12px}
+.pbtn{font-size:13.5px}
+select,input[type=text],input[type=number]{font-size:14px}
+textarea{font-size:14px}
+.tbl table{font-size:13px}.tbl th{font-size:12px}
+.statgrid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.statcard{font-size:12.5px}.statcard b{font-size:13.5px}
+.chip{font-size:12.5px}
+.devrow{font-size:12.5px}.devrow .dst{font-size:11px}.bsno{font-size:11px}
+.wsq{font-size:14px}
+.fillt{font-size:14px}.fillt th{font-size:13px}.fillt td{font-size:14px}.fillt input{font-size:14px;padding:5px 6px}
+.wpz{font-size:12.5px}
+.wimg-cap{font-size:13px}
+.wextra{font-size:13.5px}.wextra small{font-size:11.5px}
+.ws-textbox{font-size:15px}.ws-imgbox.empty{font-size:13px}
+.stu-grid label{font-size:11.5px}.stu-grid input{font-size:13px}
+.ws-info>b{font-size:14px}
+.ls-lbl{font-size:11.5px}.ls-info{font-size:11.5px}.ls-btn{font-size:11.5px}
+.anl-h{font-size:12px}.anl-sub{font-size:11px}.anl-t{font-size:11.5px}.anl-badge{font-size:11px}
+
+:root{--bg:#f4f6fa;--card:#ffffff;--ink:#111827;--soft:#374151;--faint:#647084;--rule:#d7dee9;--accent:#2563eb;--asoft:#eaf1fe;--teal:#0f766e;--tang:#b45309;--tangl:#d7dee9;--ok:#0f766e;--dg:#be3838;--rad:11px;--radsm:8px;--bd:1px;--shadow:0 1px 2px rgba(17,24,39,.05),0 6px 20px -14px rgba(17,24,39,.18);--fs:15px;--modbg:#ffffff;--surf:#eaf1fe;--field:#ffffff;--conth:#b45309;--contbg:#fffdfa;}</style></head><body>
+<div id="app"></div>
+<script>var CFG={"topic":"","headerTitle":"","style":"integrated","conn":"serial","rows":25,"sensors":[{"id":"temp","name":"온도","unit":"°C","ico":"🌡","gauge":"thermo","color":"#2563eb"},{"id":"humidity","name":"습도","unit":"%","ico":"💧","gauge":"drop","color":"#0f766e"},{"id":"light","name":"밝기","unit":"raw","ico":"☀️","gauge":"sun","color":"#b45309"},{"id":"co2","name":"CO₂","unit":"ppm","ico":"🏭","gauge":"co2","color":"#7c3aed"},{"id":"magnetic_x","name":"자기장 X","unit":"Gauss","ico":"🧲","gauge":"number","color":"#0891b2"},{"id":"magnetic_y","name":"자기장 Y","unit":"Gauss","ico":"🧲","gauge":"number","color":"#be185d"},{"id":"magnetic_z","name":"자기장 Z","unit":"Gauss","ico":"🧲","gauge":"number","color":"#4d7c0f"},{"id":"dust","name":"미세먼지","unit":"μg/m³","ico":"🌫️","gauge":"co2","color":"#b91c1c"},{"id":"compass","name":"방위각","unit":"°","ico":"🧭","gauge":"compass","color":"#2563eb"}],"layout":[{"type":"header","label":"상단 헤더 바","ico":"🖥️","unit":"","sid":"","x":0,"y":0,"w":12,"h":1},{"type":"devpanel","label":"장치 연결 패널","ico":"🔗","unit":"","sid":"","x":0,"y":1,"w":3,"h":2},{"type":"control","label":"측정 제어 패널","ico":"🎛️","unit":"","sid":"","x":3,"y":1,"w":4,"h":2},{"type":"chsel","label":"표시 데이터 선택","ico":"👁️","unit":"","sid":"","x":7,"y":1,"w":3,"h":2},{"type":"sensor","label":"온도 값 카드","ico":"🌡","unit":"°C","sid":"temp","x":0,"y":3,"w":3,"h":2},{"type":"sensor","label":"습도 값 카드","ico":"💧","unit":"%","sid":"humidity","x":3,"y":3,"w":3,"h":2},{"type":"sensor","label":"밝기 값 카드","ico":"☀️","unit":"raw","sid":"light","x":6,"y":3,"w":3,"h":2},{"type":"sensor","label":"CO₂ 값 카드","ico":"🏭","unit":"ppm","sid":"co2","x":9,"y":3,"w":3,"h":2},{"type":"sensor","label":"자기장 X 값 카드","ico":"🧲","unit":"Gauss","sid":"magnetic_x","x":0,"y":5,"w":3,"h":2},{"type":"sensor","label":"자기장 Y 값 카드","ico":"🧲","unit":"Gauss","sid":"magnetic_y","x":3,"y":5,"w":3,"h":2},{"type":"sensor","label":"자기장 Z 값 카드","ico":"🧲","unit":"Gauss","sid":"magnetic_z","x":6,"y":5,"w":3,"h":2},{"type":"sensor","label":"미세먼지 값 카드","ico":"🌫️","unit":"μg/m³","sid":"dust","x":9,"y":5,"w":3,"h":2},{"type":"sensor","label":"방위각 값 카드","ico":"🧭","unit":"°","sid":"compass","x":0,"y":7,"w":3,"h":2},{"type":"export","label":"저장·내보내기","ico":"💾","unit":"","sid":"","x":9,"y":10,"w":3,"h":1},{"type":"bar","label":"막대 그래프","ico":"📊","unit":"","sid":"","x":6,"y":7,"w":6,"h":3},{"type":"table","label":"데이터 표","ico":"📋","unit":"","sid":"","x":0,"y":9,"w":6,"h":3},{"type":"gauge","label":"게이지 차트","ico":"⏱️","unit":"","sid":"","x":3,"y":7,"w":3,"h":2},{"type":"stats","label":"통계 요약","ico":"🧮","unit":"","sid":"","x":0,"y":18,"w":6,"h":2},{"type":"line","label":"라인 그래프 ① 실시간","ico":"📈","unit":"","sid":"","x":0,"y":12,"w":6,"h":3},{"type":"linectl","label":"라인 그래프 제어 패널","ico":"⚙️","unit":"","sid":"","x":4,"y":15,"w":4,"h":3},{"type":"scatter","label":"산점도·관계 그래프","ico":"⚬","unit":"","sid":"","x":6,"y":12,"w":6,"h":3},{"type":"note","label":"실험 기록/메모","ico":"🗒️","unit":"","sid":"","x":0,"y":15,"w":4,"h":3}],"featureOpts":{"header":["status","demo","conn","run","print","image","pdf"],"scatter":["axes","range","trend"]},"worksheet":[],"wsScroll":true,"features":["header","devpanel","control","export","bar","table","gauge","stats","line","linectl","line3","line2","scatter","note"],"theme":"duclass","pal":["#2563eb","#0f766e","#b45309","#7c3aed","#0891b2","#be185d","#4d7c0f","#b91c1c"],"autoDemo":false};</script>
+<script>
+(function(){
+'use strict';
+var sensors=CFG.sensors||[], N=sensors.length;
+var plannerSensors=sensors.slice();   // 무선 해제 시 원래 구성 복원용
+var visible=sensors.map(function(){return true;});
+var data=[]; var MAXKEEP=600;
+var running=false, timer=null, intervalMs=1000;
+var source='demo';
+var tickFns=[], visFns=[], shiftFns=[];   // shiftFns: 버퍼 앞부분이 잘릴 때 마커 인덱스 보정
+var devPanelIds=[];                        // 장치 연결 패널 모듈 목록
+var firstLine=null;
+var PAL=(CFG.pal&&CFG.pal.length)?CFG.pal:['#1567d2','#0c8f8f','#e8663c','#8b5cf6','#0ea5a0','#d97706','#dc2f6e','#4d7c0f'];
+/* 채널 색상: @schema/기획에서 채널별 색을 지정했으면 그 색, 아니면 팔레트 기본색 */
+function chColor(k){return (sensors[k]&&sensors[k].color)||PAL[k%8];}
+
+/* 라인 그래프 공통 설정 — '라인 그래프 제어 패널' 하나로 ①②③을 모두 제어 */
+/* Y축은 최대 AXMAX개까지 만들 수 있다.
+   axN=사용 중인 축 개수, yr[a]=축별 범위 설정, axOf[센서]=그 센서가 쓰는 축 번호 */
+var AXMAX=4, AXID=['y','y1','y2','y3'];
+var lineCfg={win:100,startIdx:null,axN:1,avg:false,
+ yr:[{auto:true,min:null,max:null},{auto:true,min:null,max:null},{auto:true,min:null,max:null},{auto:true,min:null,max:null}],
+ axOf:sensors.map(function(){return 0;}),
+ vis:sensors.map(function(){return true;})};
+function axIdOf(k2){return AXID[(lineCfg.axN>1?(lineCfg.axOf[k2]||0):0)]||'y';}
+/* 축 개수가 바뀌면 센서를 축에 고르게 다시 나눠 배정 */
+function spreadAxes(){lineCfg.axOf=sensors.map(function(_,k2){return lineCfg.axN>1?(k2%lineCfg.axN):0;});}
+/* 축 색 = 그 축을 쓰는 첫 센서의 선 색 (눈금·축선·칩 번호를 같은 색으로 맞추는 데 쓴다) */
+function axColor(a){
+ var q;
+ for(q=0;q<sensors.length;q++)if(visible[q]&&lineCfg.vis[q]&&(lineCfg.axOf[q]||0)===a)return chColor(q);
+ for(q=0;q<sensors.length;q++)if((lineCfg.axOf[q]||0)===a)return chColor(q);
+ return null;
+}
+var lineRedraws=[];
+/* 시간 탐색 바는 라인 그래프마다 하나씩 붙는다 — 설정은 공유하므로 서로 같이 움직인다 */
+var navUpds=[], zoomUIs=[];
+function updNavAll(){for(var q=0;q<navUpds.length;q++)navUpds[q]();}
+function syncZoomAll(){for(var q=0;q<zoomUIs.length;q++)zoomUIs[q]();}
+var LINE_NAVMAX=3000;
+function lineNavMin(){return Math.max(0,data.length-LINE_NAVMAX);}
+function lineViewStart(){
+ var total=data.length,nm=lineNavMin();
+ if(lineCfg.startIdx===null)return Math.max(nm,total-lineCfg.win);
+ return Math.max(nm,Math.min(Math.max(nm,total-lineCfg.win),lineCfg.startIdx));
+}
+function lineGetRange(){
+ var total=data.length;if(!total)return[0,0];
+ var nm=lineNavMin();
+ if(lineCfg.startIdx===null)return[Math.max(nm,total-lineCfg.win),total-1];
+ var st=Math.max(nm,Math.min(total-1,lineCfg.startIdx));
+ return[st,Math.max(st,Math.min(total-1,st+lineCfg.win-1))];
+}
+function redrawAllLines(){for(var q0=0;q0<lineRedraws.length;q0++){try{lineRedraws[q0]();}catch(e){}}}
+
+/* ---- BLE 센서 목록 (science_1_basic 기준) ---- */
+var BLE_S_LIST=[[1,'DIY-A센서(raw)'],[2,'DIY-A센서(V)'],[3,'DIY-B센서(Bool)'],[4,'DIY-B센서(raw)'],[5,'pH센서'],[6,'가스센서(CO)'],[7,'가스센서(H2)'],[8,'가스센서(LPG)'],[9,'가스센서(연기)'],[10,'가스센서(프로판)'],[11,'고온센서'],[12,'공기압센서'],[13,'기압센서(고도m)'],[14,'기압센서(기압hPa)'],[15,'기압센서(온도C)'],[16,'무게센서(g)'],[17,'미세먼지센서(10)'],[18,'미세먼지센서(2.5)'],[19,'미세먼지센서(1.0)'],[20,'미세먼지 센서(10.0/2.5/1.0)'],[21,'밝기센서'],[22,'소리센서'],[23,'수중접촉온도센서'],[24,'온습도센서'],[25,'이산화탄소센서'],[26,'자기장센서'],[27,'자이로-가속도(3축)'],[28,'자이로-각속도(3축)'],[29,'자이로-지자기(3축)'],[30,'자이로-자세(기울기)'],[31,'자이로-전체 가속도'],[32,'자이로-방위각(Heading)'],[33,'전류센서(전류mAh)'],[34,'전류센서(전력mW)'],[35,'전류센서(버스전압V)'],[36,'전압센서'],[37,'초음파거리센서'],[38,'힘센서 힘(N)'],[39,'힘센서 힘반전(-N)'],[40,'힘센서 3채널 (Force Sensor)'],[101,'스위치(버튼형)'],[102,'스위치(터치형)'],[103,'인체감지센서(PIR)']];
+var BLE_NAME={};BLE_S_LIST.forEach(function(pp){BLE_NAME[String(pp[0])]=pp[1];});
+var bleSchemaKey='';
+var bleSchemaCols=[];
+/* 무선 보드 별칭 — 이름을 바꾸면 저장해 두고 재연결 후에도 유지 (science_1_basic 방식) */
+function devAliasMap(){try{return JSON.parse(localStorage.getItem('dp.devAlias')||'{}');}catch(e){return {};}}
+function devAliasSave(m){try{localStorage.setItem('dp.devAlias',JSON.stringify(m));}catch(e){}}
+function normId(x){return String(x||'').toLowerCase().replace(/[^0-9a-z]/g,'');}
+/* EZON SDK getDevices() 장치 → 표시 이름.
+   우선순위: 사용자 별칭 > 블루투스 이름(bluetoothName) > 라벨(label) > 펌웨어 이름(deviceName).
+   ※ SDK 장치 객체엔 d.name 이 없다. 실제 블루투스 이름은 d.bluetoothName 이다. */
+function bleDisplayName(d){
+ if(!d)return '';
+ var am=devAliasMap(), id=String(d.id||'');
+ return am[id]||d.bluetoothName||d.label||d.deviceName||'';
+}
+/* @schema 토큰(주로 macTail, 예 "7B:6E:70")이나 id로 연결된 장치를 찾는다 */
+function bleDevByToken(tok){
+ var t=String(tok||'');if(!t)return null;
+ var nt=normId(t);
+ var devs=(hub&&typeof hub.getDevices==='function')?hub.getDevices():[];
+ for(var i=0;i<devs.length;i++){
+  var d=devs[i], cand=[d.macTail,d.id,d.bluetoothName,d.label,d.deviceName];
+  for(var j=0;j<cand.length;j++){
+   var c=String(cand[j]||'');if(!c)continue;
+   if(t===c)return d;
+   var nc=normId(c);
+   if(nc&&nt&&(nc===nt||nc.indexOf(nt)>=0||nt.indexOf(nc)>=0))return d;
+  }
+ }
+ return null;
+}
+/* @schema의 장치 토큰(주로 macTail/ID) → 사용자에게 보여줄 장치 이름 */
+function bleDevName(token){
+ var d=bleDevByToken(token);
+ if(d){var nm=bleDisplayName(d);if(nm)return nm;}
+ var t=String(token||''), nt=normId(t), am=devAliasMap();
+ for(var k in am){var nk=normId(k);if(nk&&nt&&(nk===nt||nk.indexOf(nt)>=0||nt.indexOf(nk)>=0))return am[k];}
+ return t;
+}
+function colsToSensors(cols){
+ var devs=(hub&&typeof hub.getDevices==='function')?hub.getDevices():[];
+ var am=devAliasMap();
+ // 스키마 토큰(MAC 등)이 장치 id/이름과 형식이 달라도, 토큰 등장 순서 = getDevices() 순서로 매핑
+ var order={}, cnt=0;
+ cols.forEach(function(c){
+  var mm=/^(.*):S(\d+):CH(\d+)$/.exec(c);
+  var t=mm&&mm[1]?mm[1]:'';
+  if(t&&!(t in order))order[t]=cnt++;
+ });
+ function nameFor(tok){
+  if(!tok)return '장치';
+  var d=bleDevByToken(tok);                     // macTail/id/이름으로 직접 매칭
+  if(d){var nm=bleDisplayName(d);if(nm)return nm;}
+  d=devs[order[tok]];                           // 순서 기반 매칭
+  if(d){var nm2=bleDisplayName(d);if(nm2)return nm2;}
+  return tok;
+ }
+ return cols.map(function(c,ix){
+  var mm=/^(.*):S(\d+):CH(\d+)$/.exec(c);
+  var dev=nameFor(mm&&mm[1]?mm[1]:'');
+  var nm=mm?(BLE_NAME[mm[2]]||('S'+mm[2])):c;
+  return {id:'blech'+ix,name:dev+' · '+nm+' · CH'+(mm?mm[3]:(ix+1)),unit:'',ico:'📡',gauge:'number'};
+ });
+}
+/* 장치 정보가 갱신되면 채널 라벨을 다시 계산 (바뀐 경우에만 재구성) */
+function relabelBle(){
+ if(!bleSchemaCols.length)return;
+ var ns=colsToSensors(bleSchemaCols);
+ var changed=false;
+ for(var i=0;i<ns.length;i++){if(!sensors[i]||sensors[i].name!==ns[i].name){changed=true;break;}}
+ if(changed){sensors=ns;rebuildApp();}
+}
+var bleSetIds=[];
+var _clockTimer=null;
+
+/* "@schema,버전,장치명:S센서ID:CH채널,..." → 채널 구성 갱신 (science_1_basic applySchemaLine과 동일 개념) */
+function applySchema(cols){
+ var key=cols.join('|');
+ if(key===bleSchemaKey)return;
+ bleSchemaKey=key;
+ bleSchemaCols=cols.slice();
+ sensors=colsToSensors(cols);   // 장치 토큰(MAC)을 보드 이름으로 변환해 라벨 구성
+ N=sensors.length;
+ visible=sensors.map(function(){return true;});
+ lineCfg.vis=sensors.map(function(){return true;});
+ if(lineCfg.axN>sensors.length)lineCfg.axN=Math.max(1,sensors.length);
+ spreadAxes();
+ sim=sensors.map(function(){return 50;});
+ data=[];
+ rebuildApp();
+ toast('📶 채널 구성이 갱신됐어요 ('+N+'개 채널)');
+}
+function rebuildApp(){
+ tickFns=[];visFns=[];shiftFns=[];lineRedraws=[];navUpds=[];zoomUIs=[];devPanelIds=[];bleSetIds=[];firstLine=null;
+ build(true);
+}
+
+/* ---- 무선 보드 설정 카드 (science_1_basic 장치 카드와 동일 구성) ---- */
+function bleOptions(sel){var o='';BLE_S_LIST.forEach(function(pp){o+='<option value="'+pp[0]+'"'+(String(sel)===String(pp[0])?' selected':'')+'>'+pp[0]+' - '+pp[1]+'</option>';});return o;}
+function renderBleSets(){
+ bleSetIds.forEach(function(i){
+  var box=el('bsl'+i);if(!box)return;
+  var devs=(hub&&typeof hub.getDevices==='function')?hub.getDevices():[];
+  var h='';
+  if(!hub)h='<div class="devrow"><span>📶</span><span>무선 연결 후 보드별로 센서를 설정해요</span></div>';
+  else if(!devs.length)h='<div class="devrow"><span>📶</span><span>연결된 보드가 없어요 — [＋ 무선 보드 추가]</span></div>';
+  devs.forEach(function(d,ix){
+   var did=String(d.id||ix);
+   var sid=(d.sensorId!=null)?d.sensorId:24, iv=(d.intervalMs!=null)?d.intervalMs:1000;
+   var disp=bleDisplayName(d)||('보드 '+(ix+1));   // 별칭 > 블루투스 이름 > 라벨 > 기본
+   h+='<div class="bscard" data-d="'+esc(did)+'" data-cur="'+esc(disp)+'">'
+    +'<div class="rowline" style="font-size:10.5px"><span class="bsno">'+(ix+1)+'</span><b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(disp)+'</b><span style="font-size:9px;color:var(--faint)">'+esc(did.slice(-8))+'</span></div>'
+    +'<div class="rowline" style="margin-top:4px;font-size:10px">이름 <input type="text" class="bsnm" value="'+esc(disp)+'" style="flex:1;min-width:60px;padding:3px 6px;font-size:10.5px" title="바꾸지 않으면 기존 이름을 그대로 사용해요"></div>'
+    +'<div class="rowline" style="margin-top:4px;font-size:10px">센서 <select class="bssel" style="flex:1;font-size:10.5px">'+bleOptions(sid)+'</select></div>'
+    +'<div class="rowline" style="margin-top:4px;font-size:10px">주기 <input type="number" class="bsiv" value="'+iv+'" min="0" style="width:60px;padding:3px 6px;font-size:10.5px"> ms'
+    +'<button class="pbtn gray bsp1" style="font-size:9.5px;padding:3px 7px">+1s</button>'
+    +'<button class="pbtn blue bsap" style="font-size:10px;padding:3px 10px;margin-left:auto">적용 ✓</button></div>'
+    +'</div>';
+  });
+  box.innerHTML=h;
+  var cnt=el('bsc'+i);if(cnt)cnt.textContent=hub?(devs.length+'개 장치 연결됨'):'';
+  var addB=el('bsa'+i);if(addB)addB.textContent=hub?'＋ 무선 보드 추가':'📶 무선 연결';
+  var xB=el('bsx'+i);if(xB)xB.style.display=hub?'':'none';
+  box.querySelectorAll('.bsp1').forEach(function(b){
+   b.onclick=function(){var inp=b.closest('.bscard').querySelector('.bsiv');inp.value=(+inp.value||0)+1000;};
+  });
+  box.querySelectorAll('.bsap').forEach(function(b){
+   b.onclick=function(){
+    if(!hub){toast('먼저 무선 연결을 해주세요');return;}
+    var card=b.closest('.bscard');
+    var did=card.getAttribute('data-d');
+    var sid=+card.querySelector('.bssel').value;
+    var iv=+card.querySelector('.bsiv').value||1000;
+    var nm=card.querySelector('.bsnm').value.trim();
+    var cur=card.getAttribute('data-cur')||'';
+    var renamed=(nm!==''&&nm!==cur);   // 바꾸지 않았으면 기존 이름 유지 — 이름 변경 호출 생략
+    var jobs=[];
+    if(renamed){
+     var am1=devAliasMap();am1[did]=nm;devAliasSave(am1);
+     if(typeof hub.setDeviceName==='function')jobs.push(hub.setDeviceName(did,nm).catch(function(){}));
+    }
+    jobs.push((typeof hub.setSensor==='function')?hub.setSensor(did,sid,iv):hub.setSensorAll(sid,iv));
+    Promise.all(jobs).then(function(){
+     if(running&&hub.startAll)hub.startAll().catch(function(){});
+     if(renamed&&bleSchemaCols.length){sensors=colsToSensors(bleSchemaCols);rebuildApp();}   // 채널 라벨 즉시 새 이름으로
+     else renderBleSets();
+     toast('보드 설정 적용!'+(renamed?' 이름을 "'+nm+'"(으)로 바꿨어요.':'')+' 새 채널(@schema)이 수신되면 화면이 갱신돼요'+(running?'':' — ▶ 시작을 눌러 수신을 시작하세요'));
+    }).catch(function(e){console.error(e);toast('설정 적용에 실패했어요');});
+   };
+  });
+ });
+}
+function refreshBleUI(){updDevPanels();renderBleSets();relabelBle();}
+
+function el(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+/* 태블릿 음수 입력용 부호 토글 — 값의 +/− 를 뒤집고 input 이벤트로 반영 */
+function flipSign(inp){
+ if(!inp||inp.disabled)return;
+ var v=String(inp.value);
+ if(v.charAt(0)==='-')inp.value=v.slice(1);
+ else if(v!=='')inp.value='-'+v;
+ else{inp.value='-';inp.focus();return;}   // 빈 칸: 부호만 먼저, 이어서 숫자 입력
+ inp.dispatchEvent(new Event('input',{bubbles:true}));
+ inp.focus();
+}
+function toast(m){var t=el('toastX');if(!t)return;t.textContent=m;t.className='show';clearTimeout(toast._m);toast._m=setTimeout(function(){t.className='';},2400);}
+
+/* ---- 데모 데이터 ---- */
+var RANGES={temp:[18,32],humidity:[35,75],light:[0,1000],sound:[0,100],pressure:[985,1035],ultra:[2,60],scale:[0,300],magnetic:[-100,100],syringe:[30,120],ph:[4,9.5],hightemp:[50,900],co2:[400,2200],accel:[-2,2],angvel:[-180,180],tilt:[-90,90],compass:[0,360],gas:[0,500],dust:[5,160],voltage:[0,5],current:[0,600]};
+function rng(id){return RANGES[id]||[0,100];}
+var sim=sensors.map(function(s){var r=rng(s.id);return (r[0]+r[1])/2;});
+function simVals(){return sensors.map(function(s,i){var r=rng(s.id),span=r[1]-r[0];sim[i]+=(Math.random()-0.5)*span*0.08;if(sim[i]<r[0])sim[i]=r[0];if(sim[i]>r[1])sim[i]=r[1];return Math.round(sim[i]*10)/10;});}
+function nowStr(){var d=new Date();function p(n){return(n<10?'0':'')+n;}return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
+function push(vals){data.push({t:nowStr(),vals:vals});
+ if(data.length>MAXKEEP){data.shift();for(var s0=0;s0<shiftFns.length;s0++){try{shiftFns[s0](1);}catch(e){}}}
+ for(var i=0;i<tickFns.length;i++){try{tickFns[i]();}catch(e){}}}
+function runVis(){for(var i=0;i<visFns.length;i++){try{visFns[i]();}catch(e){}}}
+
+function setRun(on){running=on;if(timer){clearInterval(timer);timer=null;}
+ if(on&&source==='demo'){timer=setInterval(function(){push(simVals());},intervalMs);}
+ syncBadges();}
+function resetAll(){data=[];sim=sensors.map(function(s){var r=rng(s.id);return (r[0]+r[1])/2;});for(var i=0;i<tickFns.length;i++){try{tickFns[i]();}catch(e){}}toast('기록을 초기화했어요');}
+function goDemo(){source='demo';setRun(false);updDevPanels();toast('🎬 데모 모드 — ▶ 시작을 누르면 가상 데이터가 흘러요');}
+
+/* ---- 유선(Web Serial) 연결 — 다중 장치 지원 ---- */
+var ports=[];   // [{port, reader, name}]
+function addSerialDevice(){
+ if(!navigator.serial&&!navigator.usb){
+  if(window.isSecureContext===false)toast('이 주소에서는 브라우저가 장치 연결을 막아요. 저장한 HTML을 직접 열거나 localhost로 열어 주세요.');
+  else toast('Web Serial/USB 미지원 브라우저예요 (Chrome/Edge 권장)');
+  return;}
+ ezRequestSerialPort().then(function(p){
+  return p.open({baudRate:115200}).then(function(){
+   var entry={port:p,reader:null,name:'USB 장치 '+(ports.length+1)};
+   ports.push(entry);
+   source='serial';running=false;
+   if(timer){clearInterval(timer);timer=null;}   // 돌고 있던 데모 데이터 정지
+   syncBadges();updDevPanels();readSerialFor(entry);
+   toast('"'+entry.name+'" 연결 성공! ▶ 시작을 누르면 수신이 시작돼요');
+  });
+ }).catch(function(e){console.error(e);toast('연결이 취소되었거나 실패했어요');});
+}
+function removeSerialAt(ix){
+ var en=ports[ix];if(!en)return;
+ try{if(en.reader)en.reader.cancel();}catch(e){}
+ try{en.port.close();}catch(e){}
+ ports.splice(ix,1);
+ if(!ports.length&&!hub){source='demo';running=false;setRun(false);}
+ syncBadges();updDevPanels();
+ toast('장치를 해제했어요');
+}
+function disconnectAllSerial(){
+ ports.forEach(function(en){try{if(en.reader)en.reader.cancel();}catch(e){}try{en.port.close();}catch(e){}});
+ ports=[];
+ if(!hub){source='demo';running=false;setRun(false);}
+ syncBadges();updDevPanels();
+ toast('보드 연결을 모두 해제했어요');
+}
+function connectSerial(){
+ if(ports.length){disconnectAllSerial();return;}
+ addSerialDevice();
+}
+async function readSerialFor(entry){
+ var dec=new TextDecoderStream();
+ entry.port.readable.pipeTo(dec.writable).catch(function(){});
+ var rd=dec.readable.getReader();entry.reader=rd;var buf='';
+ try{
+  while(true){var r=await rd.read();if(r.done)break;if(!r.value)continue;
+   buf+=r.value;var lines=buf.split('\n');buf=lines.pop();
+   for(var i=0;i<lines.length;i++){var t=lines[i].trim();if(t&&running)handleLine(t);}}
+ }catch(e){console.error(e);}finally{try{rd.releaseLock();}catch(e){}}
+}
+function handleLine(line){
+ if(source!=='serial')return;   // 데모 모드로 전환된 동안 들어온 줄은 무시
+ var vals=line.split(',').map(function(v){return parseFloat(String(v).trim());});
+ if(!vals.length||vals.some(function(v){return isNaN(v);}))return;
+ while(vals.length<N)vals.push(0);
+ push(vals.slice(0,N));
+}
+
+/* ---- 무선(EZON BLE) 연결 ---- */
+var hub=null,bleReader=null,bleActive=false;
+if(CFG.conn==='bluetooth'&&window.ezonBle&&window.ezonBle.install){try{(window.ezonBle.install({sensorIdScheme:'fw116'}),window.__ezonFwGuard&&window.__ezonFwGuard());}catch(e){}}
+function connectBle(){
+ if(hub){try{if(hub.stopAll)hub.stopAll();}catch(e){}try{if(hub.close)hub.close();}catch(e){}hub=null;
+  if(!ports.length){source='demo';running=false;setRun(false);}
+  if(bleSchemaKey){bleSchemaKey='';sensors=plannerSensors.slice();N=sensors.length;visible=sensors.map(function(){return true;});lineCfg.vis=sensors.map(function(){return true;});if(lineCfg.axN>N)lineCfg.axN=Math.max(1,N);spreadAxes();sim=sensors.map(function(){return 50;});data=[];rebuildApp();}
+  else{syncBadges();refreshBleUI();}
+  toast('무선 연결을 해제했어요');return;}
+ if(!navigator.ezonBle){toast('EZON BLE SDK를 찾지 못했어요 (인터넷 연결 확인)');return;}
+ var UUID='6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+ navigator.ezonBle.requestPort({filters:[{namePrefix:'EZ'},{services:[UUID]}],optionalServices:[UUID]})
+ .then(function(p){hub=p;return hub.open();})
+ .then(function(){source='ble';running=false;if(timer){clearInterval(timer);timer=null;}syncBadges();refreshBleUI();ensureBleLoop();toast('무선 허브 연결! [무선 보드 설정]에서 보드별 센서를 적용한 뒤 ▶ 시작을 누르세요');})
+ .catch(function(e){console.error(e);toast('무선 연결이 취소되었거나 실패했어요');});
+}
+function ensureBleLoop(){if(bleActive||!hub)return;bleActive=true;bleLoopFn();}
+async function bleLoopFn(){
+ var rd=hub.readable.getReader();bleReader=rd;var buf='';
+ try{
+  while(hub){var r=await rd.read();if(r.done)break;if(!r.value)continue;
+   buf+=String(r.value);var lines=buf.split('\n');buf=lines.pop()||'';
+   for(var i=0;i<lines.length;i++){var t=lines[i].trim();if(!t)continue;
+    if(t.indexOf('@schema,')===0){var sp=t.split(',');if(sp.length>=3)applySchema(sp.slice(2));continue;}
+    if(!running||source!=='ble')continue;
+    var ps=t.split(',');if(ps.length<2)continue;
+    var vals=ps.slice(1).map(function(v){return parseFloat(v);}).filter(function(v){return !isNaN(v);});
+    if(!vals.length)continue;
+    while(vals.length<N)vals.push(0);
+    push(vals.slice(0,N));}}
+ }catch(e){console.error(e);}finally{try{rd.releaseLock();}catch(e){}bleActive=false;}
+}
+function bleApply(sensorId,ms){
+ if(!hub){toast('먼저 [무선 연결]을 해주세요 (지금은 데모 데이터로 볼 수 있어요)');return;}
+ hub.setSensorAll(sensorId,ms).then(function(){toast('센서 설정 적용 완료! ▶ 시작을 누르면 수신이 시작돼요');}).catch(function(e){console.error(e);toast('센서 설정 실패');});
+}
+
+/* ---- 상태 표시 ---- */
+function connLabel(){
+ var connected=(ports.length>0)||(hub!==null);
+ return connected?'❌ 연결 해제':(CFG.conn==='serial'?'📡 장치 연결':'📶 무선 연결');
+}
+/* 장치 연결 패널 목록 렌더링 */
+function updDevPanels(){
+ devPanelIds.forEach(function(i){
+  var box=el('dvl'+i);if(!box)return;
+  var h='';
+  ports.forEach(function(en,ix){
+   h+='<div class="devrow"><span>🔌</span><span>'+esc(en.name)+'</span><span class="dst">연결됨</span><button class="dvx" data-ix="'+ix+'" title="이 장치 해제">✕</button></div>';
+  });
+  if(hub){
+   var bdev=(typeof hub.getDevices==='function')?hub.getDevices():[];
+   if(bdev.length){
+    bdev.forEach(function(d){
+     var nm3=bleDisplayName(d)||'무선 보드';
+     h+='<div class="devrow"><span>📶</span><span>'+esc(nm3)+'</span><span class="dst">연결됨</span></div>';
+    });
+   }else{
+    h+='<div class="devrow"><span>📶</span><span>무선 허브 (EZ 보드)</span><span class="dst">연결됨</span><button class="dvx" data-ix="hub" title="무선 연결 해제">✕</button></div>';
+   }
+  }
+  if(!h)h='<div class="devrow"><span>🎬</span><span>데모 가상 장치</span><span class="dst" style="color:var(--accent)">가동 중</span></div>';
+  box.innerHTML=h;
+  var connected=(ports.length>0)||(hub!==null);
+  var addBtn=el('dva'+i);if(addBtn)addBtn.textContent=connected?'＋ 장치 추가':'＋ 장치 연결';
+  var disBtn=el('dvd'+i);if(disBtn)disBtn.style.display=connected?'':'none';
+  box.querySelectorAll('.dvx').forEach(function(b){
+   b.onclick=function(){var ix=b.getAttribute('data-ix');if(ix==='hub')connectBle();else removeSerialAt(+ix);};
+  });
+ });
+}
+function syncBadges(){
+ var txt,cls;
+ if(source==='demo'){txt=running?'🎬 데모 측정 중':'⏸ 데모 대기';cls='badge demo';}
+ else if(source==='serial'){txt=running?'🔌 유선 수신 중':'🔌 연결됨 · 시작 대기';cls='badge on';}
+ else{txt=running?'📶 무선 수신 중':'📶 연결됨 · 시작 대기';cls='badge on';}
+ document.querySelectorAll('.js-badge').forEach(function(b){b.textContent=txt;b.className=cls+' js-badge';});
+ document.querySelectorAll('.js-run').forEach(function(b){b.textContent=running?'⏸ 일시정지':'▶ 시작';});
+ document.querySelectorAll('.js-conn').forEach(function(b){b.textContent=connLabel();});
+}
+function toggleRun(){
+ if(source==='demo'){setRun(!running);return;}
+ if(source==='serial'){running=!running;syncBadges();toast(running?'수신을 시작했어요':'일시정지했어요');return;}
+ if(!running){if(hub&&hub.startAll){hub.startAll().catch(function(e){console.error(e);});}running=true;toast('수신을 시작했어요');}
+ else{if(hub&&hub.stopAll){hub.stopAll().catch(function(e){console.error(e);});}running=false;toast('일시정지했어요');}
+ syncBadges();
+}
+
+/* ---- 게이지 ---- */
+function sensorIdx(m){var k=-1;for(var i=0;i<N;i++)if(sensors[i].id===m.sid){k=i;break;}return k<0?0:k;}
+function gaugeHTML(style,i){
+ var G='#e8eef6',A='#1567d2',T='#0c8f8f';
+ if(style==='thermo')return '<svg class="gsvg" viewBox="0 0 100 60"><rect x="46" y="6" width="8" height="38" rx="4" fill="'+G+'"/><rect id="gA'+i+'" x="46" y="25" width="8" height="19" rx="3" fill="#ef4444"/><circle cx="50" cy="50" r="8" fill="#ef4444"/><line x1="57" y1="12" x2="62" y2="12" stroke="#b3c1d1" stroke-width="1.5"/><line x1="57" y1="25" x2="62" y2="25" stroke="#b3c1d1" stroke-width="1.5"/><line x1="57" y1="38" x2="62" y2="38" stroke="#b3c1d1" stroke-width="1.5"/></svg>';
+ if(style==='drop')return '<svg class="gsvg" viewBox="0 0 100 60"><defs><clipPath id="gc'+i+'"><path d="M50 5 C39 22 31 31 31 41 a19 19 0 0 0 38 0 C69 31 61 22 50 5Z"/></clipPath></defs><path d="M50 5 C39 22 31 31 31 41 a19 19 0 0 0 38 0 C69 31 61 22 50 5Z" fill="'+G+'"/><rect id="gA'+i+'" x="26" y="33" width="48" height="60" fill="'+A+'" opacity=".85" clip-path="url(#gc'+i+')"/><path d="M50 5 C39 22 31 31 31 41 a19 19 0 0 0 38 0 C69 31 61 22 50 5Z" fill="none" stroke="'+A+'" stroke-width="2"/></svg>';
+ if(style==='sun'){var rays='';for(var k2=0;k2<8;k2++){var a=k2*Math.PI/4;rays+='<line x1="'+(50+Math.cos(a)*17).toFixed(1)+'" y1="'+(31+Math.sin(a)*17).toFixed(1)+'" x2="'+(50+Math.cos(a)*23).toFixed(1)+'" y2="'+(31+Math.sin(a)*23).toFixed(1)+'" stroke="#f5bd4f" stroke-width="2.5" stroke-linecap="round"/>';}return '<svg class="gsvg" viewBox="0 0 100 60"><g id="gA'+i+'">'+rays+'</g><circle id="gB'+i+'" cx="50" cy="31" r="12" fill="#f5bd4f"/></svg>';}
+ if(style==='wave')return '<svg class="gsvg" viewBox="0 0 100 60"><path d="M30 24 h8 l11 -9 v30 l-11 -9 h-8 Z" fill="'+A+'"/><path id="gA'+i+'" d="M57 22 a12 12 0 0 1 0 16" fill="none" stroke="'+T+'" stroke-width="2.6" stroke-linecap="round"/><path id="gB'+i+'" d="M64 16 a21 21 0 0 1 0 28" fill="none" stroke="'+T+'" stroke-width="2.6" stroke-linecap="round"/></svg>';
+ if(style==='barometer')return '<svg class="gsvg" viewBox="0 0 100 60"><circle cx="50" cy="32" r="22" fill="#fff" stroke="'+G+'" stroke-width="4"/><line id="gA'+i+'" x1="50" y1="32" x2="50" y2="15" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/><circle cx="50" cy="32" r="3.2" fill="#1a2433"/></svg>';
+ if(style==='ruler')return '<svg class="gsvg" viewBox="0 0 100 60"><rect x="8" y="26" width="10" height="16" rx="2" fill="'+A+'"/><line x1="8" y1="50" x2="92" y2="50" stroke="#b3c1d1" stroke-width="2"/><rect id="gA'+i+'" x="50" y="28" width="14" height="20" rx="2" fill="#8b5cf6" opacity=".85"/></svg>';
+ if(style==='scalebar')return '<svg class="gsvg" viewBox="0 0 100 60"><rect x="10" y="26" width="80" height="12" rx="6" fill="'+G+'"/><rect id="gA'+i+'" x="10" y="26" width="40" height="12" rx="6" fill="'+A+'"/></svg>';
+ if(style==='halfgauge')return '<svg class="gsvg" viewBox="0 0 100 58"><path d="M12 52 A 40 40 0 0 1 88 52" fill="none" stroke="'+G+'" stroke-width="9" stroke-linecap="round"/><path id="gA'+i+'" pathLength="100" d="M12 52 A 40 40 0 0 1 88 52" fill="none" stroke="'+A+'" stroke-width="9" stroke-linecap="round" stroke-dasharray="50 100"/></svg>';
+ if(style==='ph')return '<svg class="gsvg" viewBox="0 0 100 60"><defs><linearGradient id="gp'+i+'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ef4444"/><stop offset=".25" stop-color="#eab308"/><stop offset=".5" stop-color="#22c55e"/><stop offset=".75" stop-color="#3b82f6"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><rect x="12" y="28" width="76" height="12" rx="6" fill="url(#gp'+i+')"/><polygon id="gA'+i+'" points="45,20 53,20 49,27" fill="#1a2433"/></svg>';
+ if(style==='co2')return '<svg class="gsvg" viewBox="0 0 100 60"><rect x="34" y="8" width="32" height="46" rx="6" fill="'+G+'"/><rect id="gA'+i+'" x="34" y="31" width="32" height="23" rx="4" fill="'+T+'" opacity=".8"/></svg>';
+ if(style==='gyro')return '<svg class="gsvg" viewBox="0 0 100 60"><g id="gA'+i+'" transform="rotate(0 50 32)"><polygon points="38,22 58,15 70,23 50,30" fill="#9db9e8"/><polygon points="38,22 50,30 50,50 38,42" fill="#5c86c9"/><polygon points="50,30 70,23 70,43 50,50" fill="'+A+'"/></g></svg>';
+ if(style==='magnet')return '<svg class="gsvg" viewBox="0 0 100 60"><path d="M40 12 v18 a10 10 0 0 0 20 0 V12" fill="none" stroke="#ef4444" stroke-width="9"/><rect x="35.5" y="8" width="9" height="8" fill="#cbd5e1"/><rect x="55.5" y="8" width="9" height="8" fill="#cbd5e1"/><g id="gA'+i+'" opacity=".5"><path d="M30 16 a26 26 0 0 0 12 34" fill="none" stroke="'+A+'" stroke-width="1.5" stroke-dasharray="3 3"/><path d="M70 16 a26 26 0 0 1 -12 34" fill="none" stroke="'+A+'" stroke-width="1.5" stroke-dasharray="3 3"/></g></svg>';
+ if(style==='syringe')return '<svg class="gsvg" viewBox="0 0 100 60"><line x1="6" y1="32" x2="20" y2="32" stroke="#94a3b8" stroke-width="2.4"/><rect x="20" y="24" width="46" height="16" rx="3" fill="#fff" stroke="'+A+'" stroke-width="2"/><rect id="gA'+i+'" x="22" y="26.5" width="20" height="11" rx="2" fill="#bfdbfe"/><g id="gB'+i+'"><rect x="42" y="26" width="4" height="12" fill="#64748b"/><line x1="46" y1="32" x2="66" y2="32" stroke="#64748b" stroke-width="3"/><rect x="66" y="23" width="5" height="18" rx="2" fill="#64748b"/></g></svg>';
+ if(style==='compass')return '<svg class="gsvg" viewBox="0 0 100 60"><circle cx="50" cy="32" r="21" fill="#fff" stroke="'+G+'" stroke-width="4"/><text x="50" y="18" text-anchor="middle" font-size="8" font-weight="800" fill="#8595a8">N</text><g id="gA'+i+'" transform="rotate(0 50 32)"><polygon points="50,17 54.5,32 45.5,32" fill="#ef4444"/><polygon points="50,47 54.5,32 45.5,32" fill="#94a3b8"/></g><circle cx="50" cy="32" r="2.6" fill="#1a2433"/></svg>';
+ return '';
+}
+function updGauge(style,i,v,k){
+ var r0=rng(sensors[k]?sensors[k].id:'');var r=(v-r0[0])/(r0[1]-r0[0]);r=Math.max(0,Math.min(1,r));
+ var a=el('gA'+i),b=el('gB'+i);if(!a&&style!=='number')return;
+ if(style==='thermo'){a.setAttribute('y',44-38*r);a.setAttribute('height',Math.max(2,38*r));}
+ else if(style==='drop'){a.setAttribute('y',61-56*r);}
+ else if(style==='sun'){a.setAttribute('opacity',.2+.8*r);if(b)b.setAttribute('r',7+6*r);}
+ else if(style==='wave'){a.setAttribute('opacity',r>.15?1:.2);if(b)b.setAttribute('opacity',r>.55?1:.2);}
+ else if(style==='barometer'){a.setAttribute('transform','rotate('+(-120+240*r)+' 50 32)');}
+ else if(style==='ruler'){a.setAttribute('x',20+56*r);}
+ else if(style==='scalebar'){a.setAttribute('width',Math.max(2,80*r));}
+ else if(style==='halfgauge'){a.setAttribute('stroke-dasharray',(r*100)+' 100');}
+ else if(style==='ph'){a.setAttribute('transform','translate('+((12+76*Math.max(0,Math.min(1,v/14)))-49)+' 0)');}
+ else if(style==='co2'){a.setAttribute('y',54-46*r);a.setAttribute('height',Math.max(2,46*r));}
+ else if(style==='gyro'){a.setAttribute('transform','rotate('+(-35+70*r)+' 50 32)');}
+ else if(style==='magnet'){a.setAttribute('opacity',.15+.85*Math.abs(r*2-1));}
+ else if(style==='syringe'){a.setAttribute('width',Math.max(3,42*r));if(b)b.setAttribute('transform','translate('+(42*r-20)+' 0)');}
+ else if(style==='compass'){a.setAttribute('transform','rotate('+v+' 50 32)');}
+}
+
+/* ---- 화면 조립 ---- */
+function isContent(t){return t==='worksheet'||t==='report'||/^ws\d+$/.test(t);}
+/* 텍스트/이미지 입력 상자에서 '테두리 표시'를 끈 경우 → 패널 카드 테두리를 감춤 */
+function wsPlain(m){
+ if(!/^ws\d+$/.test(m.type))return false;
+ var w=(CFG.worksheet||[]).filter(function(x){return 'ws'+x.wid===m.type;})[0];
+ if(!w||(w.type!=='textbox'&&w.type!=='imgbox'))return false;
+ return (w.o||{}).bordered===false;
+}
+function ctrlHTML(){
+ var title=CFG.headerTitle||((CFG.topic?CFG.topic+' ':'')+'과학실험 대시보드');
+ var ho=(CFG.featureOpts&&CFG.featureOpts.header)||['status','demo','conn','run'];
+ function on(o){return ho.indexOf(o)>=0;}
+ var s='<span class="hlogo">🧪</span><b class="htitle">'+esc(title)+'</b>';
+ if(on('status'))s+='<span class="badge js-badge">준비</span>';
+ if(on('clock'))s+='<span class="badge" id="hclk">--:--:--</span>';
+ s+='<span class="sp"></span>';
+ if(on('demo'))s+='<button class="pbtn gray js-demo">🎬 데모 데이터</button>';
+ if(on('conn'))s+='<button class="pbtn dark js-conn">'+(CFG.conn==='serial'?'📡 장치 연결':'📶 무선 연결')+'</button>';
+ if(on('run'))s+='<button class="pbtn green js-run">▶ 시작</button>';
+ if(on('print'))s+='<button class="pbtn tang js-print" title="현재 대시보드 화면을 그대로 인쇄">🖨</button>';
+ if(on('image'))s+='<button class="pbtn blue js-shot" title="대시보드 화면을 PNG로 저장">🖼</button>';
+ if(on('pdf'))s+='<button class="pbtn gray js-pdf" title="인쇄 창에서 PDF로 저장">📄</button>';
+ return s;
+}
+function sensorOpts(){var h='';for(var k=0;k<N;k++)h+='<option value="'+k+'">'+esc(sensors[k].name)+'</option>';return h;}
+function fo(f,o){return (CFG.featureOpts&&CFG.featureOpts[f]||[]).indexOf(o)>=0;}
+
+/* 그래프 아래 탐색 바 동작 연결 — 라인 그래프마다 하나씩 만든다.
+   설정(lineCfg)은 공유하므로 어느 그래프에서 움직여도 전부 같은 구간을 본다. */
+function initNavBar(i){
+ var cont=el('rs'+i),lt=el('rsl'+i),rt=el('rsr'+i),bar=el('rsb'+i);
+ if(!cont)return;
+ var drag=null;
+ function px(e){return e.clientX-cont.getBoundingClientRect().left;}
+ function mm(){var t=data.length;return t?[lineNavMin(),t-1]:[0,0];}
+ function setRange(st,en){
+  var total=data.length;if(!total)return;
+  var nm=lineNavMin();
+  st=Math.max(nm,Math.min(total-1,st));
+  en=Math.max(st,Math.min(total-1,en));
+  var nw=en-st+1;
+  if(en>=total-1){lineCfg.startIdx=null;lineCfg.win=nw;}
+  else{lineCfg.startIdx=st;lineCfg.win=nw;}
+  syncZoomAll();redrawAllLines();updNavAll();
+ }
+ function start(mode){return function(e){
+  var r0=mm();if(r0[1]<=r0[0])return;
+  var g=lineGetRange();
+  drag={mode:mode,sx:px(e),st:g[0],en:g[1],min:r0[0],max:r0[1]};
+  cont.classList.add('dragging');
+  if(e.cancelable)e.preventDefault();
+  e.stopPropagation();
+ };}
+ function move(e){
+  if(!drag)return;
+  var w=cont.clientWidth,range=drag.max-drag.min;
+  if(range<=0||w<=0)return;
+  var d=Math.round(((px(e)-drag.sx)/w)*range);
+  var st=drag.st,en=drag.en;
+  if(drag.mode==='l')st=Math.max(drag.min,Math.min(drag.en,drag.st+d));
+  else if(drag.mode==='r')en=Math.max(drag.st,Math.min(drag.max,drag.en+d));
+  else{var sz=drag.en-drag.st;st=Math.max(drag.min,Math.min(drag.max-sz,drag.st+d));en=st+sz;}
+  setRange(st,en);
+  if(e.cancelable)e.preventDefault();
+ }
+ function end(){if(!drag)return;drag=null;cont.classList.remove('dragging');}
+ function trackClick(e){
+  if(drag)return;
+  if(e.target===lt||e.target===rt||e.target===bar)return;
+  var r0=mm();if(r0[1]<=r0[0]||cont.clientWidth<=0)return;
+  var idx=Math.round(r0[0]+(px(e)/cont.clientWidth)*(r0[1]-r0[0]));
+  var g=lineGetRange();
+  if(Math.abs(idx-g[0])<=Math.abs(idx-g[1]))setRange(Math.max(r0[0],Math.min(g[1],idx)),g[1]);
+  else setRange(g[0],Math.max(g[0],Math.min(r0[1],idx)));
+ }
+ lt.addEventListener('pointerdown',start('l'));
+ rt.addEventListener('pointerdown',start('r'));
+ bar.addEventListener('pointerdown',start('m'));
+ cont.addEventListener('pointerdown',trackClick);
+ window.addEventListener('pointermove',move);
+ window.addEventListener('pointerup',end);
+ el('lsa'+i).onclick=function(){var t=data.length;if(!t)return;lineCfg.startIdx=null;lineCfg.win=t-lineNavMin();syncZoomAll();redrawAllLines();updNavAll();};
+ el('lsn'+i).onclick=function(){lineCfg.startIdx=null;redrawAllLines();updNavAll();};
+
+ function upd(){
+  var total=data.length,info=el('lsi'+i),btn=el('lsn'+i);
+  if(!info||!btn)return;
+  var nm=lineNavMin(),isLive=lineCfg.startIdx===null;
+  if(!total){info.textContent='대기 중';info.classList.remove('live');btn.classList.add('live');btn.disabled=true;}
+  else{
+   var g=lineGetRange(),sz=g[1]-g[0]+1;
+   info.classList.toggle('live',isLive);
+   var txt='전체 '+total+'개 · 표시 '+(g[0]+1)+'~'+(g[1]+1)+' ('+sz+'개)';
+   if(total>LINE_NAVMAX&&g[0]===nm)txt+=' · 최근 '+LINE_NAVMAX+'개';
+   info.textContent=txt;
+   btn.classList.toggle('live',isLive);btn.disabled=isLive;
+  }
+  var r0=mm(),range=r0[1]-r0[0];
+  if(range<=0){cont.classList.add('disabled');lt.style.left='0%';rt.style.left='100%';bar.style.left='0%';bar.style.width='100%';return;}
+  cont.classList.remove('disabled');
+  var g2=lineGetRange();
+  var lp=((g2[0]-r0[0])/range)*100,rp=((g2[1]-r0[0])/range)*100;
+  lt.style.left=lp+'%';rt.style.left=rp+'%';
+  bar.style.left=lp+'%';bar.style.width=Math.max(0,rp-lp)+'%';
+ }
+ navUpds.push(upd);
+ tickFns.push(upd);
+ upd();
+}
+
+/* 그래프 아래에 붙는 시간 탐색 바 */
+function navBarHTML(i){
+ return '<div class="lsbar"><span class="ls-lbl">⏪ 탐색</span>'
+  +'<div class="rs disabled" id="rs'+i+'"><div class="rs-track"></div>'
+  +'<div class="rs-bar" id="rsb'+i+'" title="가운데 막대 드래그로 구간 이동"></div>'
+  +'<div class="rs-thumb rs-left" id="rsl'+i+'"></div>'
+  +'<div class="rs-thumb rs-right" id="rsr'+i+'"></div></div>'
+  +'<span class="ls-info" id="lsi'+i+'">대기 중</span>'
+  +'<button class="ls-btn" id="lsa'+i+'" title="전체 보기">⊞ 전체</button>'
+  +'<button class="ls-btn live" id="lsn'+i+'" disabled title="최신으로">⏭ 최신</button></div>';
+}
+
+function modHTML(m,i){
+ var h='';
+ if(m.type==='header')return '<div class="hdr">'+ctrlHTML()+'</div>';
+ if(m.type==='sensor'){var _k=(typeof m._k==='number')?m._k:sensorIdx(m);var _nm=(sensors[_k]||{}).name;h+='<h4>'+m.ico+' '+esc(_nm?_nm+' 값 카드':m.label)+'</h4>';}
+ else h+='<h4>'+m.ico+' '+esc(m.label)+'</h4>';
+ if(m.type==='control')h+='<div class="mbody" style="justify-content:center"><div class="rowline">주기 <input type="number" id="iv'+i+'" value="1" min="0.01" step="0.01" style="width:60px" title="0.01초 단위까지 입력할 수 있어요"> 초 <button class="pbtn green" id="cA'+i+'">▶ 시작</button><button class="pbtn yellow" id="cB'+i+'">⏸ 일시정지</button><button class="pbtn gray" id="cC'+i+'">↺ 초기화</button></div></div>';
+ else if(m.type==='devpanel')h+='<div class="mbody"><div class="rowline" style="flex:none"><button class="pbtn blue" id="dva'+i+'" style="font-size:11.5px">＋ 장치 연결</button><button class="pbtn red" id="dvd'+i+'" style="font-size:11px;display:none">❌ 연결 해제</button></div><div class="devlist" id="dvl'+i+'"></div></div>';
+ else if(m.type==='sensor'){var k=(typeof m._k==='number')?m._k:sensorIdx(m);var st=(sensors[k]||{}).gauge||'number';
+  h+='<div class="mbody center">'+(st==='number'?'':gaugeHTML(st,i))+'<div class="gval"><span id="gv'+i+'">--</span><small>'+esc((sensors[k]||{}).name||'')+((sensors[k]||{}).unit?' ('+esc(sensors[k].unit)+')':'')+'</small></div></div>';}
+ else if(m.type==='line'||m.type==='line2'||m.type==='line3'){
+  var K=m.type;
+  var tb='';
+  if(K==='line2')tb+='<span style="color:var(--soft);font-weight:700;font-size:10px;white-space:nowrap">두 점 클릭 → 기울기</span>';
+  if(K==='line3')tb+='<span style="color:var(--soft);font-weight:700;font-size:10px;white-space:nowrap">드래그 → 구간 통계</span>';
+  tb+='<span class="sp"></span>'
+   +'<button class="gbtn" id="gsv'+i+'" title="그래프 이미지 저장(PNG)">🖼</button>'
+   +'<button class="gbtn" id="gcp'+i+'" title="그래프 이미지 복사(클립보드)">📋</button>'
+   +'<button class="gbtn" id="gfs'+i+'" title="전체 확대 / 축소">⛶</button>';
+  if(K!=='line')tb+='<button class="pbtn gray" id="lr'+i+'" style="font-size:10px;padding:3px 8px">🗑 지우기</button>';
+  h+='<div class="rowline" style="flex:none;margin-bottom:4px">'+tb+'</div>';
+  h+='<div class="cwrap"><canvas id="cv'+i+'"'+(K!=='line'?' style="touch-action:none"':'')+'></canvas><div class="anl-layer" id="al'+i+'"></div></div>';
+  h+=navBarHTML(i);   /* 시간 탐색 바 — 그래프 바로 아래 */
+ }
+ else if(m.type==='linectl'){
+  var vch='';
+  for(var c4=0;c4<N;c4++)vch+='<span class="chip on" data-k="'+c4+'">'+sensors[c4].ico+' '+esc(sensors[c4].name)+'<i class="ax" data-ax="'+c4+'" title="누르면 이 센서가 쓸 Y축이 바뀌어요"></i></span>';
+  /* Y축 줄 — 축을 추가하면 한 줄씩 늘어난다 (최대 AXMAX개) */
+  var axRows='';
+  for(var a4=0;a4<AXMAX;a4++){
+   axRows+='<div class="rowline axrow" id="yrow'+a4+'_'+i+'" style="font-size:10.5px;font-weight:700;color:var(--soft)'+(a4?';display:none':'')+'">'
+    +'<span class="axlb" id="axlb'+a4+'_'+i+'">Y축</span> '
+    +'<button class="chip on" id="ya'+a4+'_'+i+'" title="이 축의 자동/수동 범위 전환">자동</button>'
+    +'<button class="chip sgnbtn" data-sgn="ymn'+a4+'_'+i+'" title="음수 부호(±) — 태블릿에서 음수 입력">±</button>'
+    +'<input type="text" inputmode="decimal" id="ymn'+a4+'_'+i+'" placeholder="최소" style="width:52px;padding:3px 6px" disabled> ~ '
+    +'<button class="chip sgnbtn" data-sgn="ymx'+a4+'_'+i+'" title="음수 부호(±) — 태블릿에서 음수 입력">±</button>'
+    +'<input type="text" inputmode="decimal" id="ymx'+a4+'_'+i+'" placeholder="최대" style="width:52px;padding:3px 6px" disabled>'
+    +(a4===0
+      ? '<button class="chip" id="mx'+i+'" title="센서를 여러 Y축에 나눠 배정">다중 축</button>'
+        +'<button class="chip" id="av'+i+'" title="전체 평균을 점선으로 표시">평균선</button>'
+      : '<button class="chip" id="axdel'+a4+'_'+i+'" title="이 축 없애기">－ 축</button>')
+    +'</div>';
+  }
+  h+='<div class="mbody" style="gap:6px;overflow:auto">'
+   +axRows
+   +'<div class="rowline" id="axadd'+i+'" style="display:none"><button class="chip" id="axplus'+i+'" title="Y축을 하나 더 만들어요">＋ 축 추가</button>'
+   +'<span style="font-size:10px;color:var(--faint);font-weight:700">센서 칩의 번호를 누르면 축을 바꿀 수 있어요</span></div>'
+   +'<div class="rowline" style="font-size:10.5px;font-weight:700;color:var(--soft)">X축 표시 갯수 '
+   +'<input type="range" id="zw'+i+'" min="10" max="500" step="10" value="100" style="flex:1"> <b id="zv'+i+'" style="min-width:26px;text-align:right">100</b></div>'
+   +'<div style="font-size:10.5px;font-weight:800;color:var(--soft);margin-top:2px">그래프 표시 선택</div>'
+   +'<div class="chips" id="lv'+i+'">'+vch+'</div>'
+   +'</div>';
+ }
+ else if(m.type==='bar')h+='<div class="cwrap"><canvas id="cv'+i+'"></canvas></div>';
+ else if(m.type==='scatter'){
+  var tb2='';
+  if(fo('scatter','axes'))tb2='<div class="rowline" style="flex:none;margin-bottom:4px;font-size:10.5px">X <select id="sx'+i+'">'+sensorOpts()+'</select> Y <select id="sy'+i+'">'+sensorOpts()+'</select> <b id="cr'+i+'" style="color:var(--teal)"></b></div>';
+  else tb2='<div class="rowline" style="flex:none;margin-bottom:4px;font-size:10.5px"><b id="cr'+i+'" style="color:var(--teal)"></b></div>';
+  h+=tb2+'<div class="cwrap"><canvas id="cv'+i+'"></canvas></div>';
+ }
+ else if(m.type==='gauge')h+='<div class="rowline" style="flex:none"><select id="gs'+i+'">'+sensorOpts()+'</select></div><div class="mbody center">'+gaugeHTML('halfgauge',i)+'<div class="gval"><span id="gv'+i+'">--</span></div></div>';
+ else if(m.type==='table')h+='<div class="tbl"><table><thead><tr id="th'+i+'"></tr></thead><tbody id="tb'+i+'"></tbody></table></div>';
+ else if(m.type==='stats')h+='<div class="statgrid" id="sg'+i+'"></div>';
+ else if(m.type==='export')h+='<div class="rowline"><button class="pbtn blue" id="e1'+i+'">⬇ CSV 저장</button><button class="pbtn gray" id="e2'+i+'">🖼 그래프 PNG</button></div>';
+ else if(m.type==='note')h+='<textarea id="nt'+i+'" style="flex:1" placeholder="관찰 내용과 실험 조건을 기록해 보세요 (자동 저장)"></textarea>';
+ else if(m.type==='bleset'){
+  h+='<div class="mbody" style="gap:6px;overflow:auto">'
+   +'<div class="rowline" style="flex:none"><button class="pbtn blue" id="bsa'+i+'" style="font-size:11px">＋ 무선 보드 추가</button><button class="pbtn red" id="bsx'+i+'" style="font-size:10.5px;display:none">🗑 모두 해제</button></div>'
+   +'<div class="devlist" id="bsl'+i+'" style="margin-top:0"></div>'
+   +'<div id="bsc'+i+'" style="flex:none;font-size:10px;color:var(--faint)"></div></div>';}
+ else if(m.type==='chsel'){var ch='';for(var c2=0;c2<N;c2++)ch+='<span class="chip on" data-k="'+c2+'" id="ch'+i+'_'+c2+'"><i class="cdot" style="background:'+chColor(c2)+'"></i>'+esc(sensors[c2].name)+(sensors[c2].unit?' <small style="color:var(--faint);font-weight:600">('+esc(sensors[c2].unit)+')</small>':'')+'</span>';
+  h+='<div class="chips" id="cw'+i+'">'+ch+'</div><div style="font-size:10px;color:var(--faint);flex:none;margin-top:4px">수신 채널을 누르면 그래프·카드 표시가 켜지고 꺼져요 (무선은 @schema 채널 기준)</div>';}
+ else if(/^ws\d+$/.test(m.type)){
+  var wsw=(CFG.worksheet||[]).filter(function(x){return 'ws'+x.wid===m.type;})[0];
+  h+='<div class="mbody" id="ws'+i+'">'+(wsw?wsItemHTML(wsw,i):'<div style="font-size:12px;color:var(--faint)">학습지 블록을 찾을 수 없어요</div>')+'</div>';
+ }
+
+ return h;
+}
+
+/* ---- 학습지 (블록 하나) ---- */
+function wsItemHTML(w,i){
+ var tn={student:'학생 정보',proc:'절차 안내',short:'단답',ox:'OX',choice:'선다',essay:'서술',fill:'표 채우기',image:'실험 이미지',textbox:'텍스트',imgbox:'이미지',extra:'추가 콘텐츠'};
+ var h='';
+ [w].forEach(function(w,j0){
+  var j=i;
+  var K='dp_ws_'+j;
+  var o=w.o||{};
+  /* 읽기용 상자(텍스트·이미지)는 유형 배지 없이 제목만, 나머지는 [유형] 제목 */
+  var readOnly=(w.type==='textbox'||w.type==='imgbox');
+  h+='<div class="ws-item-box">';
+  if(readOnly){ if((w.q||'').trim()) h+='<div class="wsq"><b>'+esc(w.q.trim())+'</b></div>'; }
+  else h+='<div class="wsq"><b>['+(tn[w.type]||'블록')+']</b> '+esc(w.q||'')+'</div>';
+  if(w.type==='student'){
+   h+='<div class="stu-grid">'
+    +'<label>학교<input type="text" data-sk="'+K+'_sc" placeholder="예: 한국초등학교"></label>'
+    +'<label>학년/반<input type="text" data-sk="'+K+'_gr" placeholder="예: 5학년 2반"></label>'
+    +'<label>번호<input type="text" data-sk="'+K+'_no" placeholder="예: 12"></label>'
+    +'<label>이름<input type="text" data-sk="'+K+'_nm" placeholder="예: 김과학"></label>'
+    +'</div>';
+  }
+  else if(w.type==='short'){
+   h+='<div class="rowline"><input type="text" data-sk="'+K+'" placeholder="답 입력" style="flex:1">'+((o.unit&&String(o.unit).trim())?'<b style="font-size:12px;flex:none">'+esc(String(o.unit).trim())+'</b>':'')+'</div>';
+  }
+  else if(w.type==='essay')h+='<textarea data-sk="'+K+'" rows="'+Math.max(2,Math.min(10,parseInt(o.rows)||3))+'" placeholder="문장으로 적어 보세요"></textarea>';
+  else if(w.type==='ox')h+='<div class="rowline"><button type="button" class="oxbtn" data-ox="O" data-sk="'+K+'">O</button><button type="button" class="oxbtn" data-ox="X" data-sk="'+K+'">X</button></div>';
+  else if(w.type==='choice'){
+   var chs=String(o.choices||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+   if(!chs.length)chs=['보기 1','보기 2','보기 3'];
+   h+='<div class="rowline" style="font-size:12px;flex-wrap:wrap">';
+   chs.forEach(function(c,ci){h+='<label style="margin-right:6px"><input type="radio" name="'+K+'" value="'+(ci+1)+'" data-sk="'+K+'"> '+esc(c)+'</label>';});
+   h+='</div>';
+  }
+  else if(w.type==='proc'){
+   var steps=String(o.steps||'').split('\n').map(function(x){return x.trim();}).filter(Boolean);
+   if(steps.length){h+='<ol style="margin:2px 0 6px 18px;padding:0;font-size:12px">';steps.forEach(function(st){h+='<li>'+esc(st)+'</li>';});h+='</ol>';}
+   h+='<label style="font-size:12px"><input type="checkbox" data-sk="'+K+'"> 확인했어요</label>';
+  }
+  else if(w.type==='fill'){
+   var cols=String(o.cols||'예상, 관찰').split(',').map(function(x){return x.trim();}).filter(Boolean);
+   var rts=String(o.rowTitles||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+   var rn=rts.length||Math.max(1,Math.min(10,parseInt(o.rowN)||3));
+   if(o.title&&String(o.title).trim())h+='<div style="font-size:11.5px;font-weight:800;color:#a05512;margin:2px 0 3px">'+esc(String(o.title).trim())+'</div>';
+   h+='<table class="fillt"><tr><th></th>';
+   cols.forEach(function(c){h+='<th>'+esc(c)+'</th>';});
+   h+='</tr>';
+   for(var r2=0;r2<rn;r2++){
+    h+='<tr><td style="font-size:10px;padding:2px 5px;background:#faf3ea;font-weight:700;white-space:nowrap">'+esc(rts[r2]||String(r2+1))+'</td>';
+    for(var c2=0;c2<cols.length;c2++)h+='<td><input data-sk="'+K+'_r'+r2+'c'+c2+'"></td>';
+    h+='</tr>';
+   }
+   h+='</table>';
+  }
+  else if(w.type==='image'){
+   h+='<div class="rowline"><input type="file" accept="image/*" multiple data-img="'+j+'" style="font-size:11px"></div>'
+    +'<div class="wpz" tabindex="0" data-tg="'+j+'">📋 클릭 후 Ctrl+V로 붙여넣거나, 이미지 파일을 여기로 끌어다 놓으세요</div>'
+    +'<div class="wimgs" id="wi'+j+'"></div>';
+  }
+  else if(w.type==='textbox'){
+   h+='<div class="ws-textbox">'+(esc(o.text||'').replace(/\n/g,'<br>')||'<span style="color:var(--faint)">(내용 없음)</span>')+'</div>';
+  }
+  else if(w.type==='imgbox'){
+   if(o.src)h+='<div class="ws-imgbox"><img src="'+o.src+'" alt="'+esc(w.q||'참고 이미지')+'"></div>';
+   else h+='<div class="ws-imgbox empty">🖼 참고 이미지가 아직 없어요</div>';
+  }
+  else if(w.type==='extra'){
+   h+='<div class="wextra">🧩 '+esc(w.q||'추가 콘텐츠 영역')+'<small>이 영역은 지금 비워져 있어요 — 나중에 바이브 코딩으로 필요한 콘텐츠를 채워 넣으세요</small></div>';
+  }
+  h+='</div>';
+ });
+ return h;
+}
+function initWorksheet(root){
+ root.querySelectorAll('[data-sk]').forEach(function(inp){
+  var K=inp.getAttribute('data-sk');
+  if(inp.type==='checkbox'){inp.checked=localStorage.getItem(K)==='1';inp.onchange=function(){localStorage.setItem(K,inp.checked?'1':'0');};}
+  else if(inp.type==='radio'){if(localStorage.getItem(K)===inp.value)inp.checked=true;inp.onchange=function(){localStorage.setItem(K,inp.value);};}
+  else if(inp.classList.contains('oxbtn')){if(localStorage.getItem(K)===inp.getAttribute('data-ox'))inp.classList.add('on');
+   inp.onclick=function(){localStorage.setItem(K,inp.getAttribute('data-ox'));root.querySelectorAll('[data-sk="'+K+'"]').forEach(function(x){x.classList.toggle('on',x===inp);});};}
+  else{inp.value=localStorage.getItem(K)||'';inp.oninput=function(){localStorage.setItem(K,inp.value);};}
+ });
+ /* 이미지 행 추가: 크기 조절 핸들 + 사진 설명 + 삭제 */
+ function addImg(j2,src){
+  var box=el('wi'+j2);if(!box)return;
+  var row=document.createElement('div');row.className='wimg-row';
+  row.innerHTML='<div class="wimg-box" style="width:220px"><img src="'+src+'" alt=""/><div class="wimg-rs" title="오른쪽 가장자리를 드래그해 크기 조절"></div></div>'
+   +'<input type="text" class="wimg-cap" placeholder="사진 설명을 입력하세요...">'
+   +'<button type="button" class="wimg-del" title="이미지 삭제">✕</button>';
+  box.appendChild(row);
+  row.querySelector('.wimg-del').onclick=function(){row.remove();};
+  var rs=row.querySelector('.wimg-rs'),bx=row.querySelector('.wimg-box');
+  rs.addEventListener('pointerdown',function(e){
+   e.preventDefault();
+   try{rs.setPointerCapture(e.pointerId);}catch(e2){}
+   var sw=bx.offsetWidth,sx=e.clientX;
+   function mv(ev2){var mx2=Math.max(120,box.clientWidth-30);var w3=Math.max(80,Math.min(mx2,sw+(ev2.clientX-sx)));bx.style.width=w3+'px';}
+   function up2(){rs.removeEventListener('pointermove',mv);rs.removeEventListener('pointerup',up2);rs.removeEventListener('pointercancel',up2);}
+   rs.addEventListener('pointermove',mv);
+   rs.addEventListener('pointerup',up2);
+   rs.addEventListener('pointercancel',up2);
+  });
+ }
+ function fileToImg(j2,f3){
+  if(!f3||!f3.type||f3.type.indexOf('image')!==0)return;
+  var rd=new FileReader();rd.onload=function(){addImg(j2,rd.result);};rd.readAsDataURL(f3);
+ }
+ root.querySelectorAll('[data-img]').forEach(function(inp){
+  inp.onchange=function(){for(var q3=0;q3<inp.files.length;q3++)fileToImg(inp.getAttribute('data-img'),inp.files[q3]);inp.value='';};
+ });
+ root.querySelectorAll('.wpz').forEach(function(z){
+  var tg=z.getAttribute('data-tg');
+  z.addEventListener('paste',function(ev){
+   var its=(ev.clipboardData&&ev.clipboardData.items)||[];
+   for(var i2=0;i2<its.length;i2++){
+    if(its[i2].type&&its[i2].type.indexOf('image')===0){fileToImg(tg,its[i2].getAsFile());ev.preventDefault();toast('이미지를 붙여넣었어요');break;}
+   }
+  });
+  z.addEventListener('dragover',function(ev){ev.preventDefault();z.classList.add('on');});
+  z.addEventListener('dragleave',function(){z.classList.remove('on');});
+  z.addEventListener('drop',function(ev){
+   ev.preventDefault();z.classList.remove('on');
+   var fs2=(ev.dataTransfer&&ev.dataTransfer.files)||[];
+   for(var q4=0;q4<fs2.length;q4++)fileToImg(tg,fs2[q4]);
+   if(fs2.length)toast('이미지를 추가했어요');
+  });
+ });
+}
+
+/* ---- 보고서 ---- */
+function statsOf(k,rows){var a=rows.map(function(r){return r.vals[k];});if(!a.length)return null;
+ var sum=0,mx=-1e9,mn=1e9;a.forEach(function(v){sum+=v;if(v>mx)mx=v;if(v<mn)mn=v;});
+ var avg=sum/a.length,sd=Math.sqrt(a.reduce(function(s,v){return s+(v-avg)*(v-avg);},0)/a.length);
+ return {avg:avg,max:mx,min:mn,sd:sd};}
+/* ---- 현재 대시보드 화면 그대로 인쇄 / 이미지 저장 / PDF ---- */
+function doPrint(){window.print();}
+function doPdf(){
+ toast('인쇄 창에서 대상 프린터를 "PDF로 저장"으로 선택하세요');
+ setTimeout(function(){window.print();},700);
+}
+function saveDashImage(){
+ try{
+  var src=document.getElementById('app');
+  var W=Math.max(600,src.scrollWidth), Hh=Math.max(400,src.scrollHeight)+20;
+  var clone=src.cloneNode(true);
+  // 차트 캔버스 → 이미지로 치환 (foreignObject에서 캔버스는 비어 보이므로)
+  var so=src.querySelectorAll('canvas'), co=clone.querySelectorAll('canvas');
+  for(var i=0;i<so.length;i++){
+   if(!co[i]||!co[i].parentNode)continue;
+   var im=document.createElement('img');
+   try{im.setAttribute('src',so[i].toDataURL('image/png'));}catch(e){}
+   im.setAttribute('style','width:100%;height:100%');
+   co[i].parentNode.replaceChild(im,co[i]);
+  }
+  // 입력값을 속성으로 굽기
+  var si=src.querySelectorAll('input,textarea,select'), ci=clone.querySelectorAll('input,textarea,select');
+  for(var j=0;j<si.length;j++){
+   var a=si[j],b=ci[j];if(!b)continue;
+   if(a.tagName==='TEXTAREA')b.textContent=a.value;
+   else if(a.tagName==='SELECT'){for(var k=0;k<b.options.length;k++)b.options[k].removeAttribute('selected');if(a.selectedIndex>=0&&b.options[a.selectedIndex])b.options[a.selectedIndex].setAttribute('selected','selected');}
+   else if(a.type==='checkbox'||a.type==='radio'){if(a.checked)b.setAttribute('checked','checked');else b.removeAttribute('checked');}
+   else b.setAttribute('value',a.value);
+  }
+  var css='';
+  document.querySelectorAll('style').forEach(function(st){css+=st.textContent+'\n';});
+  var ser=new XMLSerializer().serializeToString(clone);
+  var xhtml='<div xmlns="http://www.w3.org/1999/xhtml"><style>'+css+'</style>'+ser+'</div>';
+  var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+Hh+'"><rect width="100%" height="100%" fill="#eef2f7"/><foreignObject x="0" y="0" width="'+W+'" height="'+Hh+'">'+xhtml+'</foreignObject></svg>';
+  var img=new Image();
+  img.onload=function(){
+   try{
+    var sc=Math.min(2,3000/Hh)||1;if(sc<1)sc=1;
+    var cv=document.createElement('canvas');cv.width=Math.round(W*sc);cv.height=Math.round(Hh*sc);
+    var cx=cv.getContext('2d');cx.scale(sc,sc);cx.drawImage(img,0,0);
+    var a2=document.createElement('a');a2.href=cv.toDataURL('image/png');a2.download='대시보드_화면.png';a2.click();
+    toast('대시보드 화면 이미지를 저장했어요');
+   }catch(e){console.error(e);toast('이미지 저장 실패 — 인쇄/PDF 저장을 이용해 주세요');}
+  };
+  img.onerror=function(){toast('이미지 저장 실패 — 인쇄/PDF 저장을 이용해 주세요');};
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+ }catch(e){console.error(e);toast('이미지 저장 실패 — 인쇄/PDF 저장을 이용해 주세요');}
+}
+
+/* ---- 모듈 초기화 ---- */
+function initMod(m,i){
+ var node=el('mod'+i);
+ if(m.type==='control'){
+  el('cA'+i).onclick=function(){if(!running)toggleRun();};
+  el('cB'+i).onclick=function(){if(running)toggleRun();};
+  el('cC'+i).onclick=resetAll;
+  el('iv'+i).oninput=function(){
+   var sec=parseFloat(this.value);
+   if(isNaN(sec)||sec<=0)return;
+   intervalMs=Math.max(10,Math.round(sec*1000));   // 0.01초(10ms) 단위까지 허용
+   if(running&&source==='demo')setRun(true);
+  };}
+ else if(m.type==='devpanel'){
+  devPanelIds.push(i);
+  el('dva'+i).onclick=function(){
+   if(CFG.conn==='serial')addSerialDevice();
+   else{
+    if(!hub)connectBle();
+    else if(hub.connectMore)hub.connectMore().then(function(){toast('장치를 추가했어요');refreshBleUI();}).catch(function(){toast('장치 추가에 실패했어요');});
+   }
+  };
+  el('dvd'+i).onclick=function(){
+   if(CFG.conn==='serial')disconnectAllSerial();
+   else if(hub)connectBle();   // 연결 상태에서 호출하면 해제 동작
+  };
+  updDevPanels();}
+ else if(m.type==='sensor'){var k=(typeof m._k==='number')?m._k:sensorIdx(m);var st=(sensors[k]||{}).gauge||'number';
+  tickFns.push(function(){if(!data.length){el('gv'+i).textContent='--';return;}var v=data[data.length-1].vals[k];el('gv'+i).textContent=v;if(st!=='number')updGauge(st,i,v,k);});
+  visFns.push(function(){node.classList.toggle('dim',!visible[k]);});}
+ else if((m.type==='line'||m.type==='line2'||m.type==='line3')&&window.Chart){
+  /* 라인 그래프 공통(①②③): X축 표시 개수 + 시간 탐색 + Y축 범위/다중 축 — science_1_basic 참고 */
+  var K=m.type;
+  // 분석 상태 (②: 두 점 pA/pB, ③: 구간 s3/e3, 저장 목록 savedArr)
+  var pA=null,pB=null,cardOpen=false,viewSaved=null,savedArr=[],anlSeq=0;
+  var s3=null,e3=null,drag3=false,card3=false;
+  var lineScales={x:{ticks:{font:{size:8},maxTicksLimit:6}},
+   y:{position:'left',ticks:{font:{size:9}}},
+   y1:{position:'right',display:false,ticks:{font:{size:9}},grid:{drawOnChartArea:false}},
+   y2:{position:'left', display:false,ticks:{font:{size:9}},grid:{drawOnChartArea:false}},
+   y3:{position:'right',display:false,ticks:{font:{size:9}},grid:{drawOnChartArea:false}}};
+  var ch=new Chart(el('cv'+i).getContext('2d'),{type:'line',data:{labels:[],datasets:[]},options:{animation:false,responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'top',labels:{boxWidth:9,font:{size:9}},onClick:function(){}}},scales:lineScales}});
+  if(!firstLine)firstLine=ch;
+  function redraw(){
+   var st=lineViewStart();
+   var rows=data.slice(st,Math.min(data.length,st+lineCfg.win));
+   ch.data.labels=rows.map(function(r){return r.t;});
+   var ds=[];
+   sensors.forEach(function(s,k2){if(!visible[k2]||!lineCfg.vis[k2])return;
+    var ax=axIdOf(k2);
+    ds.push({label:s.name,data:rows.map(function(r){return r.vals[k2];}),borderColor:chColor(k2),backgroundColor:chColor(k2),borderWidth:2,pointRadius:0,tension:.25,yAxisID:ax});
+    if(lineCfg.avg&&rows.length){var sum=0;rows.forEach(function(r){sum+=r.vals[k2];});var av=sum/rows.length;
+     ds.push({label:s.name+' 평균',data:rows.map(function(){return av;}),borderColor:chColor(k2),borderDash:[6,4],borderWidth:1.2,pointRadius:0,yAxisID:ax});}});
+   ch.data.datasets=ds;
+   for(var a5=0;a5<AXMAX;a5++){
+    var sc5=ch.options.scales[AXID[a5]],cf5=lineCfg.yr[a5];
+    sc5.display=(a5===0)||(a5<lineCfg.axN);
+    sc5.min=(cf5.auto||cf5.min==null)?undefined:cf5.min;
+    sc5.max=(cf5.auto||cf5.max==null)?undefined:cf5.max;
+    /* 다중 축일 때 눈금 글씨·축선을 그 축의 센서 선 색과 맞춘다 */
+    var col5=(lineCfg.axN>1)?axColor(a5):null;
+    sc5.ticks.color=col5||undefined;
+    if(!sc5.border)sc5.border={};
+    sc5.border.color=col5||undefined;
+   }
+   ch.update('none');
+   drawLayer();
+  }
+  /* ---- 분석 오버레이 (② 두 점 / ③ 구간) — science_1_basic의 저장 마커 참고 ---- */
+  function absToPx(abs){
+   var xs=ch.scales.x,len=ch.data.labels.length;
+   if(!xs||len<1)return null;
+   var v=abs-lineViewStart();
+   if(len===1)return (xs.left+xs.right)/2;
+   var r2=v/(len-1);
+   if(r2<-0.03||r2>1.03)return null;
+   return xs.left+Math.max(0,Math.min(1,r2))*(xs.right-xs.left);
+  }
+  function pxToAbs(clientX){
+   var xs=ch.scales.x,len=ch.data.labels.length;
+   if(!xs||!len)return null;
+   var rect=el('cv'+i).getBoundingClientRect();
+   var ratio=((clientX-rect.left)-xs.left)/(xs.right-xs.left);
+   var vi=Math.round(ratio*(len-1));vi=Math.max(0,Math.min(len-1,vi));
+   return lineViewStart()+vi;
+  }
+  /* 값 → 세로 픽셀 (다중 축이면 해당 센서가 쓰는 축 기준) */
+  function valToPx(k2,v){
+   if(v==null||isNaN(v))return null;
+   var sc=ch.scales[axIdOf(k2)]||ch.scales.y;
+   if(!sc||typeof sc.getPixelForValue!=='function')return null;
+   var y=sc.getPixelForValue(v);
+   return isFinite(y)?y:null;
+  }
+  /* 두 점 사이 기울기를 그래프 위에 점선으로 — 센서마다 한 줄씩 */
+  function slopeSVG(a,b,xa,xb,dim){
+   var ra=data[a],rb=data[b];
+   if(!ra||!rb||xa==null||xb==null)return '';
+   var segs='';
+   sensors.forEach(function(s,k2){
+    if(!visible[k2]||!lineCfg.vis[k2])return;
+    var ya=valToPx(k2,ra.vals[k2]),yb=valToPx(k2,rb.vals[k2]);
+    if(ya==null||yb==null)return;
+    var c=chColor(k2);
+    segs+='<line x1="'+xa.toFixed(1)+'" y1="'+ya.toFixed(1)+'" x2="'+xb.toFixed(1)+'" y2="'+yb.toFixed(1)+'"'
+      +' stroke="'+c+'" stroke-width="'+(dim?1.6:2.4)+'" stroke-dasharray="7 4" stroke-linecap="round" opacity="'+(dim?.45:.95)+'"/>'
+      +'<circle cx="'+xa.toFixed(1)+'" cy="'+ya.toFixed(1)+'" r="'+(dim?2.6:3.6)+'" fill="'+c+'"/>'
+      +'<circle cx="'+xb.toFixed(1)+'" cy="'+yb.toFixed(1)+'" r="'+(dim?2.6:3.6)+'" fill="'+c+'"/>';
+   });
+   return segs ? '<svg class="anl-slope">'+segs+'</svg>' : '';
+  }
+  function hmsS(s){var p=s.split(':');return (+p[0])*3600+(+p[1])*60+(+p[2]);}
+  function mkInfo2(a,b){
+   var ra=data[a],rb=data[b];if(!ra||!rb)return null;
+   var dt=hmsS(rb.t)-hmsS(ra.t);if(dt<0)dt+=86400;
+   var rws=[];
+   sensors.forEach(function(s,k2){if(!visible[k2])return;
+    var dy=rb.vals[k2]-ra.vals[k2];
+    rws.push({name:s.name,ya:ra.vals[k2],yb:rb.vals[k2],dy:dy,sl:dt>0?dy/dt:0});});
+   return {ta:ra.t,tb:rb.t,dt:dt,rows:rws};
+  }
+  function mkInfo3(a,b){
+   a=Math.max(0,a);b=Math.min(data.length-1,b);
+   var sl2=data.slice(a,b+1);if(!sl2.length)return null;
+   var rws=[];
+   sensors.forEach(function(s,k2){if(!visible[k2])return;
+    var st2=statsOf(k2,sl2);if(st2)rws.push({name:s.name,avg:st2.avg,max:st2.max,min:st2.min,sd:st2.sd});});
+   return {ta:sl2[0].t,tb:sl2[sl2.length-1].t,n:sl2.length,rows:rws};
+  }
+  function card2HTML(info,isSaved){
+   var hh='<div class="anlcard"><div class="anl-h">📐 두 점 분석 (기울기·미분)<span class="anl-sub">A: '+info.ta+' → B: '+info.tb+' · Δt = '+info.dt+'초</span>'+
+    (isSaved?'<button class="pbtn gray anl-del" style="font-size:10px;padding:3px 8px">🗑 삭제</button>':'<button class="pbtn tang anl-save" style="font-size:10px;padding:3px 8px">💾 저장</button>')+
+    '<button class="anl-x">✕</button></div><table class="anl-t"><tr><th>채널</th><th>y(A)</th><th>y(B)</th><th>Δy</th><th>기울기(/초)</th></tr>';
+   info.rows.forEach(function(r3){hh+='<tr><td><span class="chip on" style="font-size:9.5px;padding:1px 7px">'+esc(r3.name)+'</span></td><td>'+r3.ya.toFixed(3)+'</td><td>'+r3.yb.toFixed(3)+'</td><td><b>'+r3.dy.toFixed(3)+'</b></td><td><b>'+r3.sl.toFixed(3)+'</b></td></tr>';});
+   return hh+'</table></div>';
+  }
+  function card3HTML(info,isSaved){
+   var hh='<div class="anlcard"><div class="anl-h">🔍 구간 통계<span class="anl-sub">'+info.ta+' ~ '+info.tb+' · '+info.n+'개</span>'+
+    (isSaved?'<button class="pbtn gray anl-del" style="font-size:10px;padding:3px 8px">🗑 삭제</button>':'<button class="pbtn tang anl-save" style="font-size:10px;padding:3px 8px">💾 저장</button>')+
+    '<button class="anl-x">✕</button></div><table class="anl-t"><tr><th>채널</th><th>평균</th><th>최대</th><th>최소</th><th>표준편차</th></tr>';
+   info.rows.forEach(function(r3){hh+='<tr><td><span class="chip on" style="font-size:9.5px;padding:1px 7px">'+esc(r3.name)+'</span></td><td><b>'+r3.avg.toFixed(2)+'</b></td><td>'+r3.max+'</td><td>'+r3.min+'</td><td>±'+r3.sd.toFixed(2)+'</td></tr>';});
+   return hh+'</table></div>';
+  }
+  function drawLayer(){
+   var layer=el('al'+i);if(!layer)return;
+   if(K==='line'){if(layer.innerHTML!=='')layer.innerHTML='';return;}
+   var hh='';
+   savedArr.forEach(function(sv){
+    var xa=absToPx(sv.a),xb=absToPx(sv.b);
+    if(K==='line3'&&xa!=null&&xb!=null)hh+='<div class="anl-region saved" style="left:'+Math.min(xa,xb).toFixed(0)+'px;width:'+Math.max(2,Math.abs(xb-xa)).toFixed(0)+'px"></div>';
+    if(K==='line2'&&xa!=null&&xb!=null)hh+=slopeSVG(sv.a,sv.b,xa,xb,true);   /* 저장된 기울기는 흐리게 */
+    var xm=(xa!=null&&xb!=null)?(xa+xb)/2:(xa!=null?xa:xb);
+    if(xm==null)return;
+    hh+='<div class="anl-badge'+(K==='line3'?' rg':'')+'" data-sq="'+sv.seq+'" style="left:'+xm.toFixed(0)+'px">'+(K==='line2'?'📐':'🔍')+' '+sv.seq+'</div>';
+   });
+   if(K==='line2'){
+    var xa2=(pA!=null)?absToPx(pA):null,xb2=(pB!=null)?absToPx(pB):null;
+    if(xa2!=null)hh+='<div class="anl-vline" style="left:'+xa2.toFixed(0)+'px"><span class="anl-dot">A</span></div>';
+    if(xb2!=null)hh+='<div class="anl-vline" style="left:'+xb2.toFixed(0)+'px"><span class="anl-dot" style="background:#a06af8">B</span></div>';
+    if(xa2!=null&&xb2!=null)hh+='<div class="anl-top" style="left:'+Math.min(xa2,xb2).toFixed(0)+'px;width:'+Math.abs(xb2-xa2).toFixed(0)+'px"></div>';
+    if(pA!=null&&pB!=null)hh+=slopeSVG(pA,pB,xa2,xb2,false);   /* 기울기 점선 */
+    if(cardOpen&&pA!=null&&pB!=null){var inf=mkInfo2(pA,pB);if(inf)hh+=card2HTML(inf,false);}
+   } else {
+    if(s3!=null&&e3!=null){
+     var x1=absToPx(Math.min(s3,e3)),x2=absToPx(Math.max(s3,e3));
+     if(x1!=null&&x2!=null)hh+='<div class="anl-region" style="left:'+x1.toFixed(0)+'px;width:'+Math.max(2,(x2-x1)).toFixed(0)+'px"></div>';
+    }
+    if(card3&&s3!=null&&e3!=null){var inf3=mkInfo3(Math.min(s3,e3),Math.max(s3,e3));if(inf3)hh+=card3HTML(inf3,false);}
+   }
+   if(viewSaved!=null){
+    var sv2=null;savedArr.forEach(function(x){if(x.seq===viewSaved)sv2=x;});
+    if(sv2)hh+=(K==='line2')?card2HTML(sv2,true):card3HTML(sv2,true);
+   }
+   layer.innerHTML=hh;
+   layer.querySelectorAll('.anl-badge').forEach(function(b){
+    b.onclick=function(){var q=+b.getAttribute('data-sq');viewSaved=(viewSaved===q?null:q);cardOpen=false;card3=false;drawLayer();};
+   });
+   var svb=layer.querySelector('.anl-save');
+   if(svb)svb.onclick=function(){
+    if(K==='line2'){
+     var inf=mkInfo2(pA,pB);if(!inf)return;
+     anlSeq++;savedArr.push({seq:anlSeq,a:pA,b:pB,ta:inf.ta,tb:inf.tb,dt:inf.dt,rows:inf.rows});
+     pA=null;pB=null;cardOpen=false;
+     toast('📐 두 점 분석 #'+anlSeq+' 저장! 그래프 상단 배지를 누르면 다시 볼 수 있어요');
+    }else{
+     var a4=Math.min(s3,e3),b4=Math.max(s3,e3);
+     var inf3=mkInfo3(a4,b4);if(!inf3)return;
+     anlSeq++;savedArr.push({seq:anlSeq,a:a4,b:b4,ta:inf3.ta,tb:inf3.tb,n:inf3.n,rows:inf3.rows});
+     s3=null;e3=null;card3=false;
+     toast('🔍 구간 통계 #'+anlSeq+' 저장! 그래프 상단 배지를 누르면 다시 볼 수 있어요');
+    }
+    drawLayer();
+   };
+   var dlb=layer.querySelector('.anl-del');
+   if(dlb)dlb.onclick=function(){
+    savedArr=savedArr.filter(function(x){return x.seq!==viewSaved;});
+    viewSaved=null;toast('저장된 분석을 삭제했어요');drawLayer();
+   };
+   var xb3=layer.querySelector('.anl-x');
+   if(xb3)xb3.onclick=function(){cardOpen=false;card3=false;viewSaved=null;drawLayer();};
+  }
+  if(K==='line2'){
+   el('cv'+i).addEventListener('click',function(e){
+    var abs=pxToAbs(e.clientX);if(abs===null)return;
+    viewSaved=null;
+    if(pA===null||pB!==null){pA=abs;pB=null;cardOpen=false;}
+    else{pB=abs;if(pB<pA){var tw=pA;pA=pB;pB=tw;}cardOpen=true;}
+    drawLayer();
+   });
+  }
+  if(K==='line3'){
+   var cv3=el('cv'+i);
+   cv3.addEventListener('pointerdown',function(e){var a=pxToAbs(e.clientX);if(a===null)return;drag3=true;card3=false;viewSaved=null;s3=a;e3=a;drawLayer();e.preventDefault();});
+   cv3.addEventListener('pointermove',function(e){if(!drag3)return;var a=pxToAbs(e.clientX);if(a===null)return;e3=a;drawLayer();});
+   window.addEventListener('pointerup',function(){if(drag3){drag3=false;if(s3!==null&&e3!==null&&s3!==e3)card3=true;drawLayer();}});
+  }
+  if(K!=='line')el('lr'+i).onclick=function(){pA=null;pB=null;s3=null;e3=null;cardOpen=false;card3=false;viewSaved=null;drawLayer();toast('선택을 지웠어요');};
+  /* 그래프 이미지 저장 · 복사 · 전체 확대 */
+  function chartCanvasPNG(cb){
+   var cv0=el('cv'+i);
+   var c2=document.createElement('canvas');c2.width=cv0.width;c2.height=cv0.height;
+   var cx2=c2.getContext('2d');cx2.fillStyle='#ffffff';cx2.fillRect(0,0,c2.width,c2.height);cx2.drawImage(cv0,0,0);
+   cb(c2);
+  }
+  el('gsv'+i).onclick=function(){
+   chartCanvasPNG(function(c2){
+    var a3=document.createElement('a');
+    a3.href=c2.toDataURL('image/png');
+    a3.download='그래프_'+(K==='line'?'실시간':(K==='line2'?'두점분석':'구간통계'))+'.png';
+    a3.click();toast('그래프 이미지를 저장했어요');
+   });
+  };
+  el('gcp'+i).onclick=function(){
+   chartCanvasPNG(function(c2){
+    c2.toBlob(function(bl){
+     if(!bl||!navigator.clipboard||!window.ClipboardItem){toast('이 환경에서는 복사가 지원되지 않아요 — 🖼 저장을 이용해 주세요');return;}
+     navigator.clipboard.write([new ClipboardItem({'image/png':bl})])
+      .then(function(){toast('그래프 이미지를 클립보드에 복사했어요');})
+      .catch(function(){toast('복사 실패 — 🖼 저장을 이용해 주세요');});
+    });
+   });
+  };
+  el('gfs'+i).onclick=function(){
+   var mx=node.classList.toggle('mod-max');
+   this.textContent=mx?'🗗':'⛶';
+   this.title=mx?'원래 크기로':'전체 확대 / 축소';
+   var self=this;
+   setTimeout(function(){try{ch.resize();}catch(e){}try{drawLayer();}catch(e){}},80);
+  };
+  shiftFns.push(function(n){
+   if(pA!=null)pA=Math.max(0,pA-n);if(pB!=null)pB=Math.max(0,pB-n);
+   if(s3!=null)s3=Math.max(0,s3-n);if(e3!=null)e3=Math.max(0,e3-n);
+   savedArr.forEach(function(sv){sv.a-=n;sv.b-=n;if(sv.a<0)sv.a=0;});
+   savedArr=savedArr.filter(function(sv){return sv.b>=0;});
+  });
+  lineRedraws.push(redraw);
+  tickFns.push(redraw);
+  initNavBar(i);}
+ else if(m.type==='linectl'){
+  function syncZoomUI2(){var z=el('zw'+i);if(!z)return;var cw=Math.max(10,Math.min(500,lineCfg.win));if(parseInt(z.value)!==cw)z.value=cw;var zl=el('zv'+i);if(zl)zl.textContent=cw;}
+  zoomUIs.push(syncZoomUI2);
+  var AXNUM=['①','②','③','④'];
+  var axCap=Math.max(2,Math.min(AXMAX,N));      /* 센서 수보다 많은 축은 의미가 없다 */
+  /* 축 개수에 맞춰 Y축 줄·센서 칩 표시를 다시 맞춘다 */
+  function updAxisUI(){
+   var multi=lineCfg.axN>1;
+   for(var a6=0;a6<AXMAX;a6++){
+    var row=el('yrow'+a6+'_'+i);if(!row)continue;
+    row.style.display=(a6===0||a6<lineCfg.axN)?'':'none';
+    var lb=el('axlb'+a6+'_'+i);
+    if(lb){
+     lb.textContent=multi?('Y축 '+AXNUM[a6]+(a6%2?' →오른쪽':' ←왼쪽')):'Y축';
+     lb.style.color=multi?(axColor(a6)||''):'';   /* 축 라벨도 그래프 선 색과 통일 */
+    }
+    var ab=el('ya'+a6+'_'+i),cf6=lineCfg.yr[a6];
+    if(ab){ab.classList.toggle('on',cf6.auto);ab.textContent=cf6.auto?'자동':'수동';}
+    var mn=el('ymn'+a6+'_'+i),mx2=el('ymx'+a6+'_'+i);
+    if(mn)mn.disabled=cf6.auto; if(mx2)mx2.disabled=cf6.auto;
+    node.querySelectorAll('.sgnbtn[data-sgn="ymn'+a6+'_'+i+'"],.sgnbtn[data-sgn="ymx'+a6+'_'+i+'"]').forEach(function(b){b.style.opacity=cf6.auto?'.4':'';b.style.pointerEvents=cf6.auto?'none':'';});
+   }
+   var add=el('axadd'+i);
+   if(add)add.style.display=(multi&&lineCfg.axN<axCap)?'':'none';
+   var mb=el('mx'+i);if(mb)mb.classList.toggle('on',multi);
+   node.querySelectorAll('#lv'+i+' .chip').forEach(function(c){
+    var k4=+c.getAttribute('data-k'),badge=c.querySelector('.ax');
+    if(!badge)return;
+    badge.textContent=multi?AXNUM[lineCfg.axOf[k4]||0]:'';
+    badge.style.color=multi?(axColor(lineCfg.axOf[k4]||0)||''):'';  /* 축 눈금 색과 통일 */
+   });
+  }
+  /* 축별 자동/수동·최소·최대 */
+  for(var a7=0;a7<AXMAX;a7++)(function(a){
+   el('ya'+a+'_'+i).onclick=function(){
+    lineCfg.yr[a].auto=!lineCfg.yr[a].auto;
+    updAxisUI();redrawAllLines();
+   };
+   el('ymn'+a+'_'+i).oninput=function(){var v=parseFloat(this.value);lineCfg.yr[a].min=isNaN(v)?null:v;redrawAllLines();};
+   el('ymx'+a+'_'+i).oninput=function(){var v=parseFloat(this.value);lineCfg.yr[a].max=isNaN(v)?null:v;redrawAllLines();};
+   node.querySelectorAll('.sgnbtn[data-sgn="ymn'+a+'_'+i+'"],.sgnbtn[data-sgn="ymx'+a+'_'+i+'"]').forEach(function(b){
+    b.onclick=function(){flipSign(el(b.getAttribute('data-sgn')));};
+   });
+   var dl=el('axdel'+a+'_'+i);
+   if(dl)dl.onclick=function(){
+    if(lineCfg.axN<=2){lineCfg.axN=1;}else{lineCfg.axN--;}
+    spreadAxes();updAxisUI();redrawAllLines();
+    toast(lineCfg.axN>1?('Y축을 '+lineCfg.axN+'개로 줄였어요'):'축 하나로 되돌렸어요');
+   };
+  })(a7);
+  el('mx'+i).onclick=function(){
+   if(lineCfg.axN>1){lineCfg.axN=1;}
+   else{
+    if(N<2){toast('센서가 2개 이상일 때 쓸 수 있어요');return;}
+    lineCfg.axN=2;
+   }
+   spreadAxes();updAxisUI();redrawAllLines();
+  };
+  el('axplus'+i).onclick=function(){
+   if(lineCfg.axN>=axCap){toast('축은 최대 '+axCap+'개까지 만들 수 있어요');return;}
+   lineCfg.axN++;spreadAxes();updAxisUI();redrawAllLines();
+   toast('Y축 '+AXNUM[lineCfg.axN-1]+'을 추가했어요 — 센서를 다시 나눠 배정했어요');
+  };
+  el('av'+i).onclick=function(){lineCfg.avg=!lineCfg.avg;this.classList.toggle('on',lineCfg.avg);redrawAllLines();};
+  el('zw'+i).oninput=function(){lineCfg.win=parseInt(this.value)||100;syncZoomAll();redrawAllLines();updNavAll();};
+  node.querySelectorAll('#lv'+i+' .chip').forEach(function(c){
+   /* 칩 본체 = 표시/숨김, 칩 안의 번호 = 이 센서가 쓸 축 바꾸기 */
+   c.onclick=function(){var k3=+c.getAttribute('data-k');lineCfg.vis[k3]=!lineCfg.vis[k3];c.classList.toggle('on',lineCfg.vis[k3]);updAxisUI();redrawAllLines();};
+   var badge=c.querySelector('.ax');
+   if(badge)badge.onclick=function(ev){
+    ev.stopPropagation();
+    if(lineCfg.axN<2)return;
+    var k5=+c.getAttribute('data-k');
+    lineCfg.axOf[k5]=((lineCfg.axOf[k5]||0)+1)%lineCfg.axN;
+    updAxisUI();redrawAllLines();
+    toast(sensors[k5].name+' → Y축 '+AXNUM[lineCfg.axOf[k5]]);
+   };
+  });
+  visFns.push(updAxisUI);   /* 표시 데이터 선택이 바뀌어도 축 색을 다시 맞춘다 */
+  updAxisUI();}
+ else if(m.type==='bar'&&window.Chart){
+  var chB=new Chart(el('cv'+i).getContext('2d'),{type:'bar',data:{labels:[],datasets:[]},options:{animation:false,responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:9}}},y:{ticks:{font:{size:9}}}}}});
+  tickFns.push(function(){if(!data.length)return;var last=data[data.length-1];
+   var lb=[],vl=[],cl=[];sensors.forEach(function(s,k2){if(!visible[k2])return;lb.push(s.name);vl.push(last.vals[k2]);cl.push(chColor(k2));});
+   chB.data.labels=lb;chB.data.datasets=[{data:vl,backgroundColor:cl,borderRadius:4}];chB.update('none');});}
+ else if(m.type==='scatter'&&window.Chart){
+  var sx=0,sy=Math.min(1,N-1);
+  var chS=new Chart(el('cv'+i).getContext('2d'),{type:'scatter',data:{datasets:[]},options:{animation:false,responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:9}}},y:{ticks:{font:{size:9}}}}}});
+  if(fo('scatter','axes')){el('sx'+i).onchange=function(){sx=+this.value;};el('sy'+i).value=sy;el('sy'+i).onchange=function(){sy=+this.value;};}
+  tickFns.push(function(){
+   var pts=data.map(function(r){return {x:r.vals[sx],y:r.vals[sy]};});
+   var ds=[{data:pts,backgroundColor:'rgba(21,103,210,.55)',pointRadius:3}];
+   if(pts.length>2){
+    var n=pts.length,sX=0,sY=0,sXY=0,sXX=0,sYY=0;
+    pts.forEach(function(p){sX+=p.x;sY+=p.y;sXY+=p.x*p.y;sXX+=p.x*p.x;sYY+=p.y*p.y;});
+    var den=n*sXX-sX*sX;
+    if(Math.abs(den)>1e-9){var a2=(n*sXY-sX*sY)/den,b3=(sY-a2*sX)/n;
+     var denR=Math.sqrt((n*sXX-sX*sX)*(n*sYY-sY*sY));var r3=denR>1e-9?(n*sXY-sX*sY)/denR:0;
+     if(fo('scatter','trend')){var xs=pts.map(function(p){return p.x;});var mnx=Math.min.apply(null,xs),mxx=Math.max.apply(null,xs);
+      ds.push({type:'line',data:[{x:mnx,y:a2*mnx+b3},{x:mxx,y:a2*mxx+b3}],borderColor:'#0c8f8f',borderWidth:1.6,borderDash:[6,4],pointRadius:0});}
+     if(fo('scatter','corr'))el('cr'+i).textContent='r = '+r3.toFixed(3);}}
+   chS.data.datasets=ds;chS.update('none');});}
+ else if(m.type==='gauge'){var gk={v:0};
+  el('gs'+i).onchange=function(){gk.v=+this.value;};
+  tickFns.push(function(){if(!data.length)return;var v=data[data.length-1].vals[gk.v];el('gv'+i).textContent=v+((sensors[gk.v]||{}).unit?' '+sensors[gk.v].unit:'');updGauge('halfgauge',i,v,gk.v);});}
+ else if(m.type==='table'){
+  el('th'+i).innerHTML='<th>시각</th>'+sensors.map(function(s){return '<th>'+esc(s.name)+(s.unit?'<br>('+esc(s.unit)+')':'')+'</th>';}).join('');
+  tickFns.push(function(){var rows=data.slice(-40).reverse();
+   el('tb'+i).innerHTML=rows.map(function(r){return '<tr><td>'+r.t+'</td>'+r.vals.map(function(v){return '<td>'+v+'</td>';}).join('')+'</tr>';}).join('');});}
+ else if(m.type==='stats'){
+  tickFns.push(function(){var h2='';
+   sensors.forEach(function(s,k2){if(!visible[k2])return;var st=statsOf(k2,data);if(!st)return;
+    h2+='<div class="statcard"><b>'+s.ico+' '+esc(s.name)+'</b><span>평균 '+st.avg.toFixed(1)+'</span><span>최대 '+st.max+'</span><span>최소 '+st.min+'</span><span>±'+st.sd.toFixed(1)+'</span></div>';});
+   el('sg'+i).innerHTML=h2||'<div style="font-size:11px;color:var(--faint)">데이터 대기 중…</div>';});}
+ else if(m.type==='export'){
+  el('e1'+i).onclick=function(){
+   if(!data.length){toast('저장할 데이터가 없어요');return;}
+   var csv='시각,'+sensors.map(function(s){return s.name;}).join(',')+'\n';
+   data.forEach(function(r){csv+=r.t+','+r.vals.join(',')+'\n';});
+   var a4=document.createElement('a');a4.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));a4.download='측정데이터.csv';a4.click();toast('CSV를 저장했어요');};
+  el('e2'+i).onclick=function(){
+   if(!firstLine){toast('라인 그래프 모듈이 있어야 저장할 수 있어요');return;}
+   var a5=document.createElement('a');a5.href=firstLine.toBase64Image();a5.download='그래프.png';a5.click();toast('그래프 이미지를 저장했어요');};}
+ else if(m.type==='note'){var nt=el('nt'+i);nt.value=localStorage.getItem('dp_note')||'';nt.oninput=function(){localStorage.setItem('dp_note',nt.value);};}
+ else if(m.type==='bleset'){
+  bleSetIds.push(i);
+  el('bsa'+i).onclick=function(){
+   if(!hub){connectBle();return;}
+   if(hub.connectMore)hub.connectMore().then(function(){toast('보드를 추가했어요');refreshBleUI();}).catch(function(){toast('보드 추가에 실패했어요');});
+  };
+  el('bsx'+i).onclick=function(){if(hub)connectBle();};
+  renderBleSets();}
+ else if(m.type==='chsel'){
+  node.querySelectorAll('.chip').forEach(function(c){
+   c.onclick=function(){var k3=+c.getAttribute('data-k');visible[k3]=!visible[k3];c.classList.toggle('on',visible[k3]);runVis();
+    for(var q=0;q<tickFns.length;q++){try{tickFns[q]();}catch(e){}}};});}
+ else if(/^ws\d+$/.test(m.type)){
+  initWorksheet(node);
+ }
+
+}
+
+function build(skipAuto){
+ var sCnt=0;
+ CFG.layout.forEach(function(m){
+  if(m.type!=='sensor')return;
+  var kk=-1;for(var q2=0;q2<N;q2++)if(sensors[q2].id===m.sid){kk=q2;break;}
+  m._k=(kk>=0)?kk:(sCnt<N?sCnt:0);sCnt++;
+ });
+ var hasHeader=CFG.layout.some(function(m){return m.type==='header';});
+ var h='<div class="wrap">';
+ if(!hasHeader)h+='<div class="topbar">'+ctrlHTML()+'</div>';
+ h+='<div class="grid">';
+ CFG.layout.forEach(function(m,i){
+  h+='<div class="mod '+(isContent(m.type)?'content':'')+(wsPlain(m)?' mod-plain':'')+'" style="grid-column:'+(m.x+1)+' / span '+m.w+';grid-row:'+(m.y+1)+' / span '+m.h+'" id="mod'+i+'">'+modHTML(m,i)+'</div>';});
+ h+='</div></div><div id="toastX"></div>';
+ el('app').innerHTML=h;
+ CFG.layout.forEach(function(m,i){try{initMod(m,i);}catch(e){console.error(m.type,e);}});
+ document.querySelectorAll('.js-demo').forEach(function(b){b.onclick=goDemo;});
+ document.querySelectorAll('.js-conn').forEach(function(b){b.onclick=(CFG.conn==='serial'?connectSerial:connectBle);});
+ document.querySelectorAll('.js-run').forEach(function(b){b.onclick=toggleRun;});
+ document.querySelectorAll('.js-print').forEach(function(b){b.onclick=doPrint;});
+ document.querySelectorAll('.js-pdf').forEach(function(b){b.onclick=doPdf;});
+ document.querySelectorAll('.js-shot').forEach(function(b){b.onclick=saveDashImage;});
+ if(_clockTimer){clearInterval(_clockTimer);_clockTimer=null;}
+ if(document.getElementById('hclk'))_clockTimer=setInterval(function(){var e2=document.getElementById('hclk');if(e2)e2.textContent=nowStr();},1000);
+ if(skipAuto){syncBadges();refreshBleUI();}
+ else if(CFG.autoDemo){
+  /* 스타일 미리보기 — 바로 데모 데이터가 흐르게 */
+  source='demo';syncBadges();
+  setTimeout(function(){if(!running)toggleRun();},400);
+ }
+ else{
+  source='demo';running=false;syncBadges();
+  setTimeout(function(){toast('준비 완료! ▶ 시작을 누르면 데모 데이터가 흘러요. 실제 보드는 [장치 연결]을 눌러 주세요');},600);
+ }
+}
+build();
+})();
+</script>
+</body></html>
