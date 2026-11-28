@@ -1,9 +1,10 @@
-# 🐹⚔️ 햄스터 리듬 검술
+# 🐹⚔️ AI 햄스터 비트 슬래시 (AI HAMSTER BEAT SLASH)
 
 햄스터S 로봇을 검처럼 쥐고 휘둘러, 박자에 맞춰 날아오는 블록을 화살표 방향으로 베는 **리듬 게임 웹앱**입니다.
 고학년 AI 체험 수업용으로 만들었고, 화면은 모두 한국어입니다.
 
-- 파일 하나(`index.html`)로 동작합니다. Three.js는 CDN에서 불러옵니다(인터넷 필요).
+- `index.html` 하나와 디자인 그림 폴더 `assets/`로 동작합니다. **두 가지를 항상 같은 폴더에 함께 두세요.** Three.js는 CDN에서 불러옵니다(인터넷 필요).
+- 디자인: 구글 드라이브의 *AI HAMSTER BEAT SLASH 디자인 리소스*(캐릭터·배경·UI 프레임·효과·아이콘·로고)를 사용합니다. 색상은 1P 시안 `#28e7fa`, 2P 마젠타 `#f14ddd`, 강조 골드 `#ffd278`.
 - 음악은 Web Audio API로 직접 합성하므로 저작권 걱정이 없습니다.
 - 햄스터S에는 자이로가 없어서 **3축 가속도 센서만으로** 검의 기울기와 휘두르기를 판단합니다.
 
@@ -34,7 +35,7 @@ python -m http.server 8000
 
 ### 방법 B. GitHub Pages에 올리기
 
-GitHub Pages는 https라서 그대로 동작합니다. 저장소에 `hamster-saber/index.html`을 올리면
+GitHub Pages는 https라서 그대로 동작합니다. 저장소에 `hamster-saber/index.html`과 `hamster-saber/assets/` 폴더를 함께 올리면
 `https://아이디.github.io/저장소이름/hamster-saber/` 주소로 열 수 있습니다.
 
 ### 로봇 없이 시험하기 (모의 햄스터)
@@ -137,3 +138,20 @@ await h.disconnect();       // 바퀴 0·LED 끔·소리 없음을 보낸 뒤 �
 | 화면이 안 나옴 | 인터넷 연결 확인 (Three.js를 CDN에서 불러옴) |
 
 > 참고: 햄스터S 가속도는 기본 설정(±2g)에서 세게 휘두르면 최댓값에 닿을 수 있습니다. 방향 판정에는 문제가 없지만, '세기' 값은 그 이상 커지지 않습니다.
+
+---
+
+## 7. 디자인 리소스 사용 내역 (`assets/`)
+
+| 구분 | 파일 | 쓰인 곳 |
+|---|---|---|
+| 캐릭터 | `character_hero.webp` (원본 PNG를 가볍게 변환), `character_coach/focus/happy/ready/sleep/surprised/victory.svg` | 시작 화면, 보정(코치), 난이도(집중), 점검, 설정, 일시정지(잠), 결과(등급별 표정) |
+| 배경 | `bg_lobby/space/training/results/tunnel/arena.svg` | 시작·난이도 / 설정·점검·대기 / 보정 / 결과 / 1인 게임 / 2인 게임 |
+| UI 프레임 | `frame_cyan/magenta/gold/violet/steel/dim.svg` | 모든 버튼·HUD·판정 배지·카드. 원본 `ui_button·ui_panel·ui_hud·ui_badge` 그림은 **영어 글자가 들어 있어서**, 같은 프레임 모양에서 글자를 빼고 색만 바꿔 늘어나는 프레임으로 다시 만들었습니다. 글자는 한국어로 그 위에 올립니다. |
+| 블록 | `block_left_*.svg`(시안), `block_right_*.svg`(마젠타) | 보정 화면 방향 카드. 게임 속 블록은 가이드대로 실제 3D 상자(어두운 금속+네온 모서리+흰 화살표)로 만들었습니다. |
+| 효과 | `fx_hit_left/right`, `fx_critical`, `fx_miss`, `fx_shard_cyan/magenta`, `fx_slash_up/right`, `fx_shockwave`, `fx_combo`, `fx_portal`, `fx_confetti` | 맞힘 링, 완벽(금색), 놓침, 파편, 베기 궤적, 10콤보 충격파, 콤보 표시, 블록 포털, 새 기록 축하 |
+| UI | `ui_countdown_1/2/3.svg` | 시작 카운트다운 |
+| 로고·아이콘 | `logo_horizontal_crop.svg`, `logo_emblem.svg`, `icon_play/pause/settings/sound/usb/home/trophy.svg` | 시작 화면 로고, 브라우저 탭 아이콘, 버튼 아이콘 |
+| 재질 | `tex_grid_cyan`, `tex_hex`, `tex_radial_glow` | 흘러가는 바닥 격자, 판넬 무늬, 빛 번짐 |
+
+사용하지 않은 원본(장애물 8종, 검 그림, 대각선 블록 등)은 드라이브에 그대로 있습니다. 장애물 피하기 같은 기능을 추가할 때 쓸 수 있어요.

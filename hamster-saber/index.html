@@ -3,12 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>햄스터 리듬 검술 — 햄스터S AI 체험</title>
+<title>AI 햄스터 비트 슬래시 — 햄스터S AI 체험</title>
+<link rel="icon" href="assets/logo_emblem.svg">
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
 <style>
+/* ===== 디자인 색상 (디자인 리소스 가이드 기준) ===== */
 :root{
-  --bg:#070b1a; --panel:rgba(16,22,46,.92); --text:#f2f5ff; --muted:#b3bddc; --line:rgba(255,255,255,.14);
-  --red:#ff4d5e; --blue:#3d8bff; --gold:#ffd04a; --ok:#3ddc97; --warn:#ff8a3d;
+  --bg:#050917; --cyan:#28e7fa; --mag:#f14ddd; --gold:#ffd278; --violet:#9778ff;
+  --text:#e8f7ff; --muted:#94a9c4; --line:rgba(40,231,250,.25); --ok:#3ddc97; --warn:#ff8a3d;
+  --panel:linear-gradient(135deg,rgba(49,64,87,.94),rgba(17,27,48,.95) 45%,rgba(5,9,23,.97));
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden;
@@ -16,141 +19,182 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:h
 [hidden]{display:none !important}
 #scene{position:fixed;inset:0;width:100%;height:100%;display:block}
 .muted{color:var(--muted)} .small{font-size:16px}
-h1{font-size:46px;margin:0;letter-spacing:-.02em;line-height:1.15}
-h2{font-size:34px;margin:0 0 12px;letter-spacing:-.01em}
-h3{font-size:24px;margin:0 0 10px}
+h1{font-size:44px;margin:0;letter-spacing:-.02em;line-height:1.15}
+h2{font-size:34px;margin:0 0 12px;letter-spacing:-.01em;text-shadow:0 0 14px rgba(40,231,250,.45)}
+h3{font-size:24px;margin:0 0 10px;color:var(--cyan)}
 p,li,label,td,th{font-size:19px;line-height:1.55}
+.cy{color:var(--cyan)} .mg{color:var(--mag)} .gd{color:var(--gold)}
 
-/* ---------- 화면(오버레이) ---------- */
+/* ---------- 화면(오버레이) · 배경 ---------- */
 .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;z-index:10;overflow:auto;
-  background:radial-gradient(ellipse at 50% 40%,rgba(7,11,26,.35),rgba(7,11,26,.9))}
+  background-size:cover;background-position:center}
 .screen.on{display:flex}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:30px 36px;width:100%;max-width:1040px;
-  box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(8px);margin:auto}
-.title-row{display:flex;gap:20px;align-items:center;margin-bottom:16px}
-.logo{font-size:64px;white-space:nowrap;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))}
-.safety{background:linear-gradient(90deg,rgba(255,138,61,.22),rgba(255,138,61,.08));border:2px solid rgba(255,138,61,.7);
-  border-radius:16px;padding:12px 18px;font-size:20px;margin:6px 0 18px}
-.warn{background:rgba(255,77,94,.16);border:2px solid rgba(255,77,94,.6);border-radius:14px;padding:10px 16px;font-size:18px;margin-bottom:14px}
+#scStart,#scReady{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.55)),url(assets/bg_lobby.svg)}
+#scCheck,#scSettings{background-image:linear-gradient(rgba(5,9,23,.25),rgba(5,9,23,.6)),url(assets/bg_space.svg)}
+#scCalib{background-image:linear-gradient(rgba(5,9,23,.2),rgba(5,9,23,.55)),url(assets/bg_training.svg)}
+#scResult{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.5)),url(assets/bg_results.svg)}
+#scPause{background:rgba(5,9,23,.72)}
 
-/* ---------- 3D 버튼 ---------- */
-.b3{--c1:#5b8cff;--c2:#3462e6;--sh:#1f3c9e;
-  font:inherit;font-weight:800;font-size:21px;color:#fff;border:0;cursor:pointer;border-radius:18px;padding:14px 26px;
-  background:linear-gradient(180deg,var(--c1),var(--c2));
-  box-shadow:0 7px 0 var(--sh),0 12px 22px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.35);
-  text-shadow:0 2px 0 rgba(0,0,0,.25);transform:translateY(0);transition:transform .07s,box-shadow .07s,filter .15s;
-  display:inline-flex;align-items:center;justify-content:center;gap:10px;user-select:none;white-space:nowrap}
-.b3:hover{filter:brightness(1.08)}
-.b3:active{transform:translateY(6px);box-shadow:0 1px 0 var(--sh),0 4px 10px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,.3)}
-.b3:disabled{filter:grayscale(.85) brightness(.7);cursor:not-allowed;transform:none}
-.b3.lg{font-size:24px;padding:16px 30px;border-radius:20px}
-.b3.xl{font-size:28px;padding:20px 34px;border-radius:22px;box-shadow:0 9px 0 var(--sh),0 16px 28px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.35)}
-.b3.xl:active{transform:translateY(8px)}
-.b3.sm{font-size:18px;padding:10px 16px;border-radius:14px;box-shadow:0 5px 0 var(--sh),0 8px 14px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,.3)}
-.b3.sm:active{transform:translateY(4px)}
-.b3.green{--c1:#43e39c;--c2:#16b46c;--sh:#0b7445}
-.b3.orange{--c1:#ffb547;--c2:#f2861b;--sh:#a5520a}
-.b3.gray{--c1:#7d88aa;--c2:#56607f;--sh:#353c55}
-.b3.red{--c1:#ff7180;--c2:#e83448;--sh:#9b1626}
-.b3.purple{--c1:#a98bff;--c2:#7a55f0;--sh:#4a2ba8}
-.b3.blue{--c1:#5b8cff;--c2:#3462e6;--sh:#1f3c9e}
-.b3.on{outline:4px solid var(--gold);outline-offset:3px}
+/* 큰 판넬: 모서리가 잘린 유리 판넬 + 시안 테두리선 */
+.card{position:relative;background:var(--panel);padding:30px 40px;width:100%;max-width:1080px;margin:auto;
+  clip-path:polygon(34px 0,calc(100% - 48px) 0,100% 48px,100% calc(100% - 34px),calc(100% - 34px) 100%,48px 100%,0 calc(100% - 48px),0 34px);
+  box-shadow:inset 0 0 0 2px #485c78}
+.card::before{content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(var(--cyan),var(--cyan)) 34px 0/calc(100% - 82px) 4px no-repeat,
+             linear-gradient(var(--cyan),var(--cyan)) 48px calc(100% - 0px)/calc(100% - 82px) 4px no-repeat,
+             linear-gradient(var(--cyan),var(--cyan)) 46px 22px/110px 3px no-repeat}
+.card::after{content:'';position:absolute;inset:0;pointer-events:none;background:url(assets/tex_hex.svg) center/380px;opacity:.06}
+.card > *{position:relative;z-index:1}
+.chars{display:flex;gap:18px;align-items:center}
+.chr{width:150px;height:150px;flex:none;filter:drop-shadow(0 0 18px rgba(40,231,250,.35))}
+.float{animation:float 3s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.safety{background:linear-gradient(90deg,rgba(255,210,120,.2),rgba(255,210,120,.05));border-left:5px solid var(--gold);
+  padding:12px 18px;font-size:19px;margin:8px 0 16px}
+.warn{background:rgba(241,77,221,.16);border-left:5px solid var(--mag);padding:10px 16px;font-size:18px;margin-bottom:14px}
+
+/* ---------- 네온 3D 버튼 (ui_button 프레임) ---------- */
+.b3{--f:url(assets/frame_cyan.svg);--glow:rgba(40,231,250,.55);--edge:#08304a;
+  font:inherit;font-weight:800;font-size:21px;color:var(--text);border:0;cursor:pointer;padding:16px 36px;
+  background:var(--f) center/100% 100% no-repeat;
+  filter:drop-shadow(0 6px 0 var(--edge)) drop-shadow(0 0 10px var(--glow));
+  text-shadow:0 0 10px var(--glow),0 2px 0 rgba(0,0,0,.6);transform:translateY(0);transition:transform .07s,filter .15s;
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;user-select:none;white-space:nowrap;letter-spacing:.01em}
+.b3:hover{filter:drop-shadow(0 6px 0 var(--edge)) drop-shadow(0 0 18px var(--glow)) brightness(1.18)}
+.b3:active{transform:translateY(5px);filter:drop-shadow(0 1px 0 var(--edge)) drop-shadow(0 0 14px var(--glow))}
+.b3:disabled{--f:url(assets/frame_dim.svg);--glow:transparent;color:#7c99b6;cursor:not-allowed;transform:none;filter:drop-shadow(0 6px 0 #0b1426)}
+.b3 .ic{width:1.35em;height:1.35em;flex:none}
+.b3.lg{font-size:24px;padding:18px 40px}
+.b3.xl{font-size:28px;padding:24px 44px;filter:drop-shadow(0 8px 0 var(--edge)) drop-shadow(0 0 12px var(--glow))}
+.b3.xl:active{transform:translateY(7px)}
+.b3.sm{font-size:18px;padding:11px 22px;filter:drop-shadow(0 4px 0 var(--edge)) drop-shadow(0 0 8px var(--glow))}
+.b3.sm:active{transform:translateY(3px)}
+.b3.green{--f:url(assets/frame_gold.svg);--glow:rgba(255,210,120,.55);--edge:#4a3410}
+.b3.blue{--f:url(assets/frame_cyan.svg)}
+.b3.purple,.b3.red{--f:url(assets/frame_magenta.svg);--glow:rgba(241,77,221,.55);--edge:#45123f}
+.b3.orange{--f:url(assets/frame_violet.svg);--glow:rgba(151,120,255,.55);--edge:#271a5a}
+.b3.gray{--f:url(assets/frame_steel.svg);--glow:rgba(143,166,196,.35);--edge:#1a2335}
+.b3.on{filter:drop-shadow(0 6px 0 var(--edge)) drop-shadow(0 0 22px var(--gold)) brightness(1.2)}
 
 /* ---------- 시작 화면 ---------- */
-.slots{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
-.slot{border:2px solid var(--line);border-radius:20px;padding:16px 18px;background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:10px}
+.lobby{display:flex;align-items:center;gap:10px;width:100%;max-width:1480px;margin:auto}
+.lobby-hero{flex:0 0 34%;position:relative;text-align:center}
+.lobby-hero::before{content:'';position:absolute;left:5%;right:5%;top:10%;bottom:5%;background:url(assets/tex_radial_glow.svg) center/contain no-repeat;opacity:.55}
+.hero-img{position:relative;width:100%;max-width:480px;animation:float 3.4s ease-in-out infinite;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6))}
+.logo-img{display:block;width:100%;max-width:620px;margin:0 auto 4px}
+.subtitle{text-align:center;margin:0 0 6px;font-size:20px}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.slot{background:url(assets/frame_cyan.svg) center/100% 100% no-repeat;padding:22px 34px 24px;display:flex;flex-direction:column;gap:10px}
+.slot.p1{background-image:url(assets/frame_magenta.svg)}
 .slot-h{font-size:22px;font-weight:800;display:flex;align-items:center;gap:8px}
 .slot-h small{font-size:16px;color:var(--muted);font-weight:600}
-.slot-s{font-size:18px;color:var(--muted);min-height:28px}
+.slot-s{font-size:17px;color:var(--muted);min-height:26px}
 .slot-s b{color:var(--text)}
 .dot{width:16px;height:16px;border-radius:50%;display:inline-block;box-shadow:0 0 12px currentColor}
-.dot.red{background:var(--red);color:var(--red)} .dot.blue{background:var(--blue);color:var(--blue)}
-.grid-btns{display:grid;grid-template-columns:1fr 1fr;gap:18px 18px;margin-bottom:14px}
-.row-btns{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:18px}
+.dot.red{background:var(--cyan);color:var(--cyan)} .dot.blue{background:var(--mag);color:var(--mag)}
+.grid-btns{display:grid;grid-template-columns:1fr 1fr;gap:20px 20px;margin-bottom:12px}
+.row-btns{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin-top:18px}
 
 /* ---------- 보정 화면 ---------- */
-.cal-step{font-size:30px;font-weight:800;margin:6px 0 10px}
-.bar{height:22px;border-radius:12px;background:rgba(255,255,255,.1);overflow:hidden;position:relative}
-.bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--ok),#9cf5c9);border-radius:12px;width:0}
-.dirs{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
-.dir{border:3px solid var(--line);border-radius:20px;padding:12px;text-align:center;background:rgba(255,255,255,.04);transition:all .15s}
-.dir .ar{font-size:54px;line-height:1.1;font-weight:900}
-.dir .nm{font-size:20px;font-weight:700}
+.cal-step{font-size:28px;font-weight:800;margin:4px 0 10px;color:var(--gold)}
+.bar{height:26px;border-radius:14px;background:linear-gradient(135deg,#314057,#111b30 45%,#050917);border:2px solid #54647c;overflow:hidden;position:relative}
+.bar i{position:absolute;left:3px;top:3px;bottom:3px;background:linear-gradient(90deg,#fff,var(--cyan) 25%,#33407c);border-radius:10px;width:0;max-width:calc(100% - 6px)}
+.dirs{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0}
+.dir{background:url(assets/frame_steel.svg) center/100% 100% no-repeat;padding:12px 10px 14px;text-align:center;transition:transform .15s,filter .15s}
+.dir img{width:96px;height:96px;display:block;margin:0 auto}
+.dir .nm{font-size:20px;font-weight:800}
 .dir .st{font-size:16px;color:var(--muted);min-height:22px}
-.dir.now{border-color:var(--gold);box-shadow:0 0 24px rgba(255,208,74,.45);transform:translateY(-3px)}
-.dir.done{border-color:var(--ok);background:rgba(61,220,151,.12)}
-.dir.flash{background:rgba(255,208,74,.35)}
-.meter{position:relative;height:30px;border-radius:14px;background:rgba(255,255,255,.08);overflow:hidden}
-.meter i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#3d8bff,#a98bff);width:0;transition:width .05s}
+.dir.now{background-image:url(assets/frame_gold.svg);transform:translateY(-4px);filter:drop-shadow(0 0 16px rgba(255,210,120,.6))}
+.dir.done{background-image:url(assets/frame_cyan.svg)}
+.dir.flash{filter:drop-shadow(0 0 24px var(--gold)) brightness(1.4)}
+.meter{position:relative;height:30px;border-radius:14px;background:linear-gradient(135deg,#314057,#111b30 45%,#050917);border:2px solid #54647c;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--mag));width:0;transition:width .05s}
 .meter b{position:absolute;top:-4px;bottom:-4px;width:4px;background:var(--gold);box-shadow:0 0 10px var(--gold)}
 .cal-msg{font-size:21px;min-height:34px;margin:10px 0;font-weight:700}
 .sens-row{display:flex;align-items:center;gap:14px;font-size:19px;margin-top:12px}
 .sens-row input{flex:1}
-input[type=range]{accent-color:var(--gold);height:28px}
+input[type=range]{accent-color:var(--cyan);height:28px}
 
 /* ---------- 난이도 ---------- */
-.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0}
-.diff{border:3px solid var(--line);border-radius:22px;padding:18px;text-align:center;cursor:pointer;background:rgba(255,255,255,.04);
-  box-shadow:0 8px 0 rgba(0,0,0,.35);transition:transform .08s}
-.diff:active{transform:translateY(4px)}
-.diff.sel{border-color:var(--gold);background:rgba(255,208,74,.14);box-shadow:0 8px 0 rgba(150,110,0,.6),0 0 28px rgba(255,208,74,.35)}
-.diff .dn{font-size:32px;font-weight:900} .diff .db{font-size:20px;color:var(--muted)} .diff .dr{font-size:18px;margin-top:6px}
+.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:18px 0}
+.diff{background:url(assets/frame_steel.svg) center/100% 100% no-repeat;padding:26px 18px;text-align:center;cursor:pointer;
+  filter:drop-shadow(0 7px 0 #1a2335);transition:transform .08s,filter .15s}
+.diff:hover{filter:drop-shadow(0 7px 0 #1a2335) brightness(1.15)}
+.diff:active{transform:translateY(5px)}
+.diff.sel{background-image:url(assets/frame_gold.svg);filter:drop-shadow(0 7px 0 #4a3410) drop-shadow(0 0 20px rgba(255,210,120,.55))}
+.diff .dn{font-size:32px;font-weight:900} .diff .db{font-size:20px;color:var(--muted)} .diff .dr{font-size:18px;margin-top:6px;color:var(--gold)}
 
 /* ---------- 결과 ---------- */
-.grade{font-size:130px;font-weight:900;line-height:1;text-shadow:0 8px 0 rgba(0,0,0,.35),0 0 40px currentColor}
+.grade{width:230px;height:120px;display:flex;align-items:center;justify-content:center;font-size:92px;font-weight:900;line-height:1;
+  background:url(assets/frame_gold.svg) center/100% 100% no-repeat;text-shadow:0 0 30px currentColor}
+.res-top{display:flex;align-items:center;justify-content:center;gap:28px}
 .res-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
-.res-grid div{background:rgba(255,255,255,.06);border-radius:16px;padding:12px;text-align:center}
-.res-grid b{display:block;font-size:34px}
+.res-grid div{background:url(assets/frame_steel.svg) center/100% 100% no-repeat;padding:16px 10px;text-align:center}
+.res-grid b{display:block;font-size:32px}
 .res-grid span{font-size:17px;color:var(--muted)}
 .newbest{font-size:26px;font-weight:900;color:var(--gold);animation:pulse 1s infinite alternate}
 @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.06)}}
+.confetti{position:absolute;left:50%;top:-20px;width:520px;transform:translateX(-50%);pointer-events:none;animation:conf 2.4s ease-out forwards;z-index:0}
+@keyframes conf{0%{opacity:0;transform:translate(-50%,-30px) scale(.7)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,60px) scale(1.15)}}
 
 /* ---------- 설정/점검 표 ---------- */
 table.t{border-collapse:collapse;width:100%}
-table.t th,table.t td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left}
+table.t th,table.t td{border-bottom:1px solid rgba(72,92,120,.7);padding:8px 10px;text-align:left}
 table.t th{color:var(--muted);font-weight:600}
-select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:var(--text);border:2px solid var(--line);border-radius:10px;padding:6px 10px}
+select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:var(--text);border:2px solid #485c78;border-radius:8px;padding:6px 10px}
 .chk{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
-.chk input{width:22px;height:22px;accent-color:var(--gold)}
+.chk input{width:22px;height:22px;accent-color:var(--cyan)}
 .set-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-.box{border:2px solid var(--line);border-radius:18px;padding:16px 18px;background:rgba(255,255,255,.035)}
+.box{border:2px solid #485c78;border-top:3px solid var(--cyan);padding:16px 18px;background:rgba(5,9,23,.45)}
 .mono{font-family:ui-monospace,Consolas,monospace}
 .led-sw{display:inline-block;width:26px;height:26px;border-radius:50%;vertical-align:middle;border:2px solid rgba(255,255,255,.4)}
 
-/* ---------- 게임 HUD ---------- */
+/* ---------- 게임 HUD (ui_hud 프레임) ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 .hud-top{position:absolute;top:14px;left:14px;right:14px;display:flex;gap:14px;align-items:flex-start}
-.hud-p{background:rgba(10,14,32,.72);border:2px solid var(--line);border-radius:18px;padding:10px 18px;min-width:230px}
-.hud-p.p0{border-color:rgba(255,77,94,.7)} .hud-p.p1{border-color:rgba(61,139,255,.7)}
-.hud-name{font-size:17px;font-weight:800;color:var(--muted)}
+.hud-p{background:url(assets/frame_cyan.svg) center/100% 100% no-repeat;padding:14px 30px 16px;min-width:270px;filter:drop-shadow(0 0 10px rgba(40,231,250,.35))}
+.hud-p.p1{background-image:url(assets/frame_magenta.svg);filter:drop-shadow(0 0 10px rgba(241,77,221,.35))}
+.hud-name{font-size:16px;font-weight:800;color:var(--muted);letter-spacing:.04em}
 .hud-score{font-size:40px;font-weight:900;line-height:1.1}
-.hud-sub{font-size:18px;color:var(--muted)}
-.hud-ai{font-size:17px;color:var(--gold);min-height:24px}
-.hud-mid{flex:1;text-align:center;background:rgba(10,14,32,.6);border-radius:16px;padding:8px 14px;border:2px solid var(--line)}
+.p0 .hud-score{color:var(--cyan)} .p1 .hud-score{color:var(--mag)}
+.hud-sub{font-size:18px;color:var(--text)}
+.hud-ai{font-size:16px;color:var(--gold);min-height:22px}
+.hud-mid{flex:1;text-align:center;background:url(assets/frame_violet.svg) center/100% 100% no-repeat;padding:12px 40px 14px}
 .hud-mid .hm-t{font-size:19px;font-weight:800}
-.prog{height:12px;border-radius:8px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:6px}
-.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ff9d4a)}
+.prog{height:16px;border-radius:9px;background:linear-gradient(135deg,#314057,#111b30 45%,#050917);border:2px solid #54647c;overflow:hidden;margin-top:6px;padding:2px}
+.prog i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#fff,var(--cyan) 25%,var(--violet))}
 .hud-pause{pointer-events:auto}
-#hudCombo{position:absolute;left:0;right:0;bottom:16%;text-align:center;font-size:58px;font-weight:900;text-shadow:0 5px 0 rgba(0,0,0,.4),0 0 24px rgba(255,208,74,.6);color:var(--gold)}
-#hudCombo small{display:block;font-size:22px;color:var(--text)}
-#hudMsg{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:72px;font-weight:900;text-shadow:0 6px 0 rgba(0,0,0,.45)}
+#hudCombo{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);width:190px;height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:url(assets/fx_combo.svg) center/contain no-repeat;font-size:52px;font-weight:900;color:var(--text);text-shadow:0 0 18px var(--cyan),0 3px 0 rgba(0,0,0,.5)}
+#hudCombo:empty{display:none}
+#hudCombo small{font-size:18px;color:var(--cyan);letter-spacing:.1em}
+#hudCombo.bump{animation:bump .25s ease-out}
+@keyframes bump{0%{transform:translateX(-50%) scale(1.25)}100%{transform:translateX(-50%) scale(1)}}
+#hudMsg{position:absolute;left:0;right:0;top:30%;text-align:center;font-size:72px;font-weight:900;text-shadow:0 0 24px var(--cyan),0 6px 0 rgba(0,0,0,.45)}
+#hudMsg img{width:230px;height:230px;animation:cd .5s ease-out}
+@keyframes cd{0%{transform:scale(1.5);opacity:0}100%{transform:scale(1);opacity:1}}
 #judgeLayer{position:fixed;inset:0;pointer-events:none;z-index:6}
-.judge{position:absolute;transform:translate(-50%,-50%);font-size:40px;font-weight:900;text-shadow:0 4px 0 rgba(0,0,0,.5);animation:jup .75s ease-out forwards;white-space:nowrap}
-.judge.pf{color:var(--gold)} .judge.gd{color:#7ef0b9} .judge.ms{color:#ff7a88} .judge.wr{color:#ffa66b;font-size:32px}
-@keyframes jup{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-150%) scale(1)}}
+.judge{position:absolute;transform:translate(-50%,-50%);font-size:34px;font-weight:900;padding:12px 34px 14px;white-space:nowrap;
+  background:url(assets/frame_cyan.svg) center/100% 100% no-repeat;animation:jup .8s ease-out forwards;text-shadow:0 0 14px currentColor}
+.judge.pf{color:var(--gold);background-image:url(assets/frame_gold.svg);font-size:38px}
+.judge.gd{color:var(--cyan)}
+.judge.ms{color:var(--mag);background-image:url(assets/frame_magenta.svg)}
+.judge.wr{color:#ffb0ef;background-image:url(assets/frame_magenta.svg);font-size:26px}
+@keyframes jup{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.12)}100%{opacity:0;transform:translate(-50%,-150%) scale(1)}}
 
 /* ---------- 디버그 / 모의 로봇 / 토스트 ---------- */
-#dbg{position:fixed;right:12px;top:12px;width:380px;z-index:30;background:rgba(5,8,20,.93);border:2px solid var(--line);border-radius:16px;padding:12px 14px;font-size:15px}
+#dbg{position:fixed;right:12px;top:12px;width:380px;z-index:30;background:rgba(5,9,23,.94);border:2px solid #485c78;border-top:3px solid var(--cyan);padding:12px 14px;font-size:15px}
 #dbg h4{margin:0 0 6px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
 #dbg .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:15px}
 #dbg .kv span{color:var(--muted)}
-#dbg canvas{width:100%;height:170px;background:#0a1028;border-radius:10px;margin-top:8px;display:block}
+#dbg canvas{width:100%;height:170px;background:#0a1028;margin-top:8px;display:block}
 #dbg .lg{font-size:15px;margin-top:4px}
-#mockPanel{position:fixed;left:12px;bottom:12px;z-index:30;background:rgba(40,20,70,.92);border:2px solid #a98bff;border-radius:16px;padding:10px 14px;font-size:15px;max-width:420px}
+#mockPanel{position:fixed;left:12px;bottom:12px;z-index:30;background:rgba(20,12,40,.94);border:2px solid var(--violet);padding:10px 14px;font-size:15px;max-width:420px}
 #mockPanel b{font-size:16px}
-#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(30px);opacity:0;z-index:50;background:#1d2752;border:2px solid var(--gold);
-  border-radius:16px;padding:14px 22px;font-size:20px;font-weight:700;transition:all .25s;max-width:90vw;white-space:pre-line;text-align:center}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(30px);opacity:0;z-index:50;
+  background:url(assets/frame_gold.svg) center/100% 100% no-repeat;padding:20px 44px;font-size:20px;font-weight:700;transition:all .25s;max-width:90vw;white-space:pre-line;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (max-width:1100px){.lobby-hero{display:none}}
 @media (max-width:900px){.slots,.grid-btns,.set-grid,.diffs{grid-template-columns:1fr}.res-grid{grid-template-columns:1fr 1fr}h1{font-size:36px}}
 </style>
 </head>
@@ -160,10 +204,10 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:v
 <!-- ===================== 게임 HUD ===================== -->
 <div id="hud" hidden>
   <div class="hud-top">
-    <div class="hud-p p0" id="hudP0"><div class="hud-name">🔴 1P · 빨강 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
+    <div class="hud-p p0" id="hudP0"><div class="hud-name">1P · 시안 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
     <div class="hud-mid"><div class="hm-t" id="hudTitle">보통 · 110 BPM</div><div class="prog"><i id="hudProg"></i></div></div>
-    <div class="hud-p p1" id="hudP1" hidden><div class="hud-name">🔵 2P · 파랑 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
-    <button class="b3 gray hud-pause" id="btnPause">⏸ 일시정지</button>
+    <div class="hud-p p1" id="hudP1" hidden><div class="hud-name">2P · 마젠타 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
+    <button class="b3 gray hud-pause" id="btnPause"><img class="ic" src="assets/icon_pause.svg" alt=""> 일시정지</button>
   </div>
   <div id="hudCombo"></div>
   <div id="hudMsg"></div>
@@ -171,40 +215,44 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:v
 <div id="judgeLayer"></div>
 
 <!-- ===================== 1. 시작 화면 ===================== -->
-<section class="screen on" id="scStart"><div class="card">
-  <div class="title-row"><div class="logo">🐹⚔️</div>
-    <div><h1>햄스터 리듬 검술</h1><p class="muted" style="margin:4px 0 0">햄스터S를 검처럼 쥐고 휘둘러, 박자에 맞춰 날아오는 블록을 화살표 방향으로 베어 보세요!</p></div></div>
-  <div class="safety">⚠️ <b>안전 수칙</b> — 손목 스트랩을 하거나 주변 2m 이내에 사람이 없는지 확인하세요. 휘두르다 로봇을 놓치면 날아갈 수 있어요.</div>
-  <div id="noSerial" class="warn" hidden>이 브라우저에서는 햄스터를 연결할 수 없어요(Web Serial 미지원). PC용 크롬이나 엣지에서, https 주소나 localhost로 열어 주세요. 키보드 연습은 할 수 있어요.</div>
-  <div class="slots">
-    <div class="slot"><div class="slot-h"><span class="dot red"></span> 1P · 빨강 세이버</div>
-      <div class="slot-s" id="slotS0">연결 안 됨</div>
-      <button class="b3 xl blue" id="btnConn0">🐹 햄스터 연결</button></div>
-    <div class="slot"><div class="slot-h"><span class="dot blue"></span> 2P · 파랑 세이버 <small>(2인용 · 동글 2개 필요)</small></div>
-      <div class="slot-s" id="slotS1">연결 안 됨</div>
-      <button class="b3 lg purple" id="btnConn1">🐹 두 번째 햄스터 연결</button></div>
+<section class="screen on" id="scStart"><div class="lobby">
+  <div class="lobby-hero"><img class="hero-img" src="assets/character_hero.webp" alt="AI 햄스터 캐릭터"></div>
+  <div class="card">
+    <img class="logo-img" src="assets/logo_horizontal_crop.svg" alt="AI HAMSTER BEAT SLASH">
+    <p class="subtitle"><b class="gd">AI 햄스터 비트 슬래시</b> — 햄스터S를 검처럼 휘둘러, 박자에 맞춰 날아오는 블록을 화살표 방향으로 베어요!</p>
+    <div class="safety">⚠️ <b>안전 수칙</b> — 손목 스트랩을 하거나 주변 2m 이내에 사람이 없는지 확인하세요. 휘두르다 로봇을 놓치면 날아갈 수 있어요.</div>
+    <div id="noSerial" class="warn" hidden>이 브라우저에서는 햄스터를 연결할 수 없어요(Web Serial 미지원). PC용 크롬이나 엣지에서, https 주소나 localhost로 열어 주세요. 키보드 연습은 할 수 있어요.</div>
+    <div class="slots">
+      <div class="slot p0"><div class="slot-h"><span class="dot red"></span> <span class="cy">1P · 시안 세이버</span></div>
+        <div class="slot-s" id="slotS0">연결 안 됨</div>
+        <button class="b3 xl blue" id="btnConn0"><img class="ic" src="assets/icon_usb.svg" alt=""> 햄스터 연결</button></div>
+      <div class="slot p1"><div class="slot-h"><span class="dot blue"></span> <span class="mg">2P · 마젠타 세이버</span> <small>(2인용·동글 2개)</small></div>
+        <div class="slot-s" id="slotS1">연결 안 됨</div>
+        <button class="b3 lg purple" id="btnConn1"><img class="ic" src="assets/icon_usb.svg" alt=""> 두 번째 햄스터 연결</button></div>
+    </div>
+    <div class="grid-btns">
+      <button class="b3 xl green" id="btnPlayRobot" disabled><img class="ic" src="assets/icon_play.svg" alt=""> 보정하고 게임 시작</button>
+      <button class="b3 xl orange" id="btnKeyboard">⌨️ 키보드로 연습</button>
+      <button class="b3 xl gray" id="btnSettings"><img class="ic" src="assets/icon_settings.svg" alt=""> 설정</button>
+      <button class="b3 xl gray" id="btnCheck">🔧 로봇 점검</button>
+    </div>
+    <p class="muted small" style="margin:6px 0 0;text-align:center">연결이 안 되면 로보메이션 링크·엔트리 하드웨어 프로그램을 종료하세요 · F2 키: 센서 디버그 패널</p>
   </div>
-  <div class="grid-btns">
-    <button class="b3 xl green" id="btnPlayRobot" disabled>🎯 보정하고 게임 시작</button>
-    <button class="b3 xl orange" id="btnKeyboard">⌨️ 키보드로 연습</button>
-    <button class="b3 xl gray" id="btnSettings">⚙️ 설정</button>
-    <button class="b3 xl gray" id="btnCheck">🔧 로봇 점검</button>
-  </div>
-  <p class="muted small" style="margin:6px 0 0;text-align:center">연결이 안 되면 로보메이션 링크·엔트리 하드웨어 프로그램을 종료하세요 · F2 키: 센서 디버그 패널</p>
 </div></section>
 
 <!-- ===================== 로봇 점검 ===================== -->
 <section class="screen" id="scCheck"><div class="card">
-  <h2>🔧 로봇 점검</h2>
-  <p class="muted" style="margin-top:-6px">햄스터를 연결하면 센서값이 실시간으로 바뀌어요. LED와 소리 버튼으로 명령이 잘 전달되는지 확인하세요.</p>
-  <div class="set-grid" id="chkGrid"></div>
-  <div class="row-btns"><button class="b3 lg gray" data-go="scStart">◀ 처음으로</button><button class="b3 lg purple" id="btnDbgOpen">📈 디버그 패널 (F2)</button></div>
+  <div class="chars"><img class="chr float" src="assets/character_happy.svg" alt=""><div>
+    <h2>🔧 로봇 점검</h2>
+    <p class="muted" style="margin:-6px 0 0">햄스터를 연결하면 센서값이 실시간으로 바뀌어요. LED와 소리 버튼으로 명령이 잘 전달되는지 확인하세요.</p></div></div>
+  <div class="set-grid" id="chkGrid" style="margin-top:12px"></div>
+  <div class="row-btns"><button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button><button class="b3 lg purple" id="btnDbgOpen">📈 디버그 패널 (F2)</button></div>
 </div></section>
 
 <!-- ===================== 설정 ===================== -->
 <section class="screen" id="scSettings"><div class="card">
-  <h2>⚙️ 설정</h2>
-  <div class="set-grid">
+  <div class="chars"><img class="chr float" src="assets/character_ready.svg" alt="" style="width:110px;height:110px"><h2 style="margin:0"><img class="ic" src="assets/icon_settings.svg" alt="" style="width:38px;vertical-align:middle"> 설정</h2></div>
+  <div class="set-grid" style="margin-top:10px">
     <div class="box">
       <h3>휘두르기 판정</h3>
       <div class="sens-row">감도 <input type="range" id="setSens" min="0.4" max="2.5" step="0.05"><b id="setSensV" style="min-width:70px"></b></div>
@@ -214,7 +262,7 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:v
       <div class="sens-row">지연 보정 <input type="range" id="setLat" min="0" max="200" step="5"><b id="setLatV" style="min-width:70px"></b></div>
     </div>
     <div class="box">
-      <h3>게임·소리</h3>
+      <h3><img class="ic" src="assets/icon_sound.svg" alt="" style="width:28px;vertical-align:middle"> 게임·소리</h3>
       <label class="chk"><input type="checkbox" id="setTap"> 로봇을 톡 두드리면 일시정지/계속</label><br>
       <label class="chk"><input type="checkbox" id="setBeep"> 로봇 버저로 효과음 내기</label>
       <div class="sens-row">음악 크기 <input type="range" id="setMusic" min="0" max="1" step="0.05"></div>
@@ -231,9 +279,10 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:v
 
 <!-- ===================== 2. 보정 화면 ===================== -->
 <section class="screen" id="scCalib"><div class="card">
-  <h2 id="calTitle">🎯 보정 — 1P 빨강 세이버</h2>
-  <div class="cal-step" id="calStep"></div>
-  <div class="bar"><i id="calBar"></i></div>
+  <div class="chars"><img class="chr float" src="assets/character_coach.svg" alt="코치 햄스터"><div style="flex:1">
+    <h2 id="calTitle">🎯 보정 — 1P 시안 세이버</h2>
+    <div class="cal-step" id="calStep"></div>
+    <div class="bar"><i id="calBar"></i></div></div></div>
   <div class="dirs" id="calDirs"></div>
   <div class="cal-msg" id="calMsg"></div>
   <div><span class="muted small">지금 움직임 크기</span> <b id="calMagV" class="mono"></b></div>
@@ -249,31 +298,33 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:v
 
 <!-- ===================== 난이도 선택 ===================== -->
 <section class="screen" id="scReady"><div class="card">
-  <h2>🎵 난이도를 고르세요</h2>
-  <p class="muted" id="readyMode" style="margin-top:-6px"></p>
+  <div class="chars"><img class="chr float" src="assets/character_focus.svg" alt=""><div>
+    <h2>🎵 난이도를 고르세요</h2>
+    <p class="muted" id="readyMode" style="margin:-6px 0 0"></p></div></div>
   <div class="diffs" id="diffs"></div>
   <div class="row-btns">
-    <button class="b3 lg gray" data-go="scStart">◀ 처음으로</button>
+    <button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button>
     <button class="b3 lg orange" id="btnRecal">🎯 다시 보정</button>
-    <button class="b3 xl green" id="btnGo">▶ 게임 시작</button>
+    <button class="b3 xl green" id="btnGo"><img class="ic" src="assets/icon_play.svg" alt=""> 게임 시작</button>
   </div>
 </div></section>
 
 <!-- ===================== 일시정지 ===================== -->
-<section class="screen" id="scPause"><div class="card" style="max-width:620px;text-align:center">
-  <h2>⏸ 일시정지</h2>
+<section class="screen" id="scPause"><div class="card" style="max-width:680px;text-align:center">
+  <img class="chr float" src="assets/character_sleep.svg" alt="" style="width:170px;height:170px;display:block;margin:0 auto">
+  <h2><img class="ic" src="assets/icon_pause.svg" alt="" style="width:36px;vertical-align:middle"> 일시정지</h2>
   <p class="muted">로봇을 톡 두드리거나 아래 버튼을 누르면 계속해요.</p>
-  <div class="row-btns"><button class="b3 xl green" id="btnResume">▶ 계속하기</button><button class="b3 xl gray" id="btnQuit">🏠 그만하기</button></div>
+  <div class="row-btns"><button class="b3 xl green" id="btnResume"><img class="ic" src="assets/icon_play.svg" alt=""> 계속하기</button><button class="b3 xl gray" id="btnQuit"><img class="ic" src="assets/icon_home.svg" alt=""> 그만하기</button></div>
 </div></section>
 
 <!-- ===================== 4. 결과 화면 ===================== -->
 <section class="screen" id="scResult"><div class="card" style="text-align:center">
-  <h2 id="resTitle">🏁 결과</h2>
+  <h2 id="resTitle"><img class="ic" src="assets/icon_trophy.svg" alt="" style="width:40px;vertical-align:middle"> 결과</h2>
   <div id="resBody"></div>
   <div class="row-btns">
     <button class="b3 xl green" id="btnAgain">🔁 다시 하기</button>
     <button class="b3 lg orange" data-go="scReady">🎵 난이도 바꾸기</button>
-    <button class="b3 lg gray" id="btnHome">🏠 처음으로</button>
+    <button class="b3 lg gray" id="btnHome"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button>
   </div>
 </div></section>
 
@@ -639,8 +690,8 @@ function classifySwing(p, vec) {
    4. 플레이어 · 로봇 연결
    ===================================================================== */
 const COLORS = [
-  { name: '빨강', css: '#ff4d5e', rgb: [255, 30, 50], three: 0xff3b50 },
-  { name: '파랑', css: '#3d8bff', rgb: [20, 90, 255], three: 0x3d8bff }
+  { name: '시안', css: '#28e7fa', rgb: [40, 231, 250], three: 0x28e7fa, hand: 'left' },     // 디자인 가이드: 왼손 시안
+  { name: '마젠타', css: '#f14ddd', rgb: [241, 77, 221], three: 0xf14ddd, hand: 'right' }   //               오른손 마젠타
 ];
 const P = [0, 1].map(i => ({ i, robot: null, det: new SwingDetector(i), hist: [], kb: { roll: 0, pitch: 0 } }));
 
@@ -790,86 +841,111 @@ class Music {
 const music = new Music();
 
 /* =====================================================================
-   6. 3D 장면 (Three.js)
+   6. 3D 장면 (Three.js) — AI HAMSTER BEAT SLASH 디자인 리소스 사용
+      · 배경·바닥 격자·효과는 assets/ 의 SVG 그림을 텍스처/스프라이트로 사용
+      · 판정 대상 블록과 세이버는 가이드대로 실제 3D 메시로 만든다
    ===================================================================== */
 const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x070b1a);
-scene.fog = new THREE.Fog(0x070b1a, 14, 75);
+scene.fog = new THREE.Fog(0x050917, 16, 78);
 const camera = new THREE.PerspectiveCamera(66, 1, 0.05, 200);
 camera.position.set(0, 1.55, 3.3); camera.lookAt(0, 1.35, -20);
-scene.add(new THREE.HemisphereLight(0x9aa8ff, 0x10132a, 1.0));
-const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(2, 6, 5); scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbfe9ff, 0x10132a, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 6, 5); scene.add(sun);
+
+// --- 이미지 텍스처 (한 번만 불러와서 재사용) ---
+const texLoader = new THREE.TextureLoader(), texCache = {};
+function tex(name) {
+  if (texCache[name]) return texCache[name];
+  const t = texLoader.load(`assets/${name}.svg`); t.colorSpace = THREE.SRGBColorSpace;
+  return (texCache[name] = t);
+}
+const BG = { idle: tex('bg_space'), solo: tex('bg_tunnel'), duo: tex('bg_arena') };
+scene.background = BG.idle;
+function setBackdrop(kind) { scene.background = BG[kind] || BG.idle; }
 
 const Z_HIT = 1.0;          // 타격 지점
-// 바닥과 레일
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 220), new THREE.MeshStandardMaterial({ color: 0x0b1230, roughness: .95 }));
-floor.rotation.x = -Math.PI / 2; floor.position.z = -100; scene.add(floor);
-for (const x of [-2.2, 2.2]) {
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, 220), new THREE.MeshBasicMaterial({ color: 0x37e2ff }));
+// 바닥: 시안 격자 텍스처가 앞으로 흘러온다
+const gridTex = texLoader.load('assets/tex_grid_cyan.svg');
+gridTex.colorSpace = THREE.SRGBColorSpace; gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping; gridTex.repeat.set(3, 70);
+gridTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 220), new THREE.MeshBasicMaterial({ map: gridTex, color: 0x9fdcff, transparent: true, opacity: .85 }));
+floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -100); scene.add(floor);
+const floorBase = new THREE.Mesh(new THREE.PlaneGeometry(9, 220), new THREE.MeshBasicMaterial({ color: 0x050917 }));
+floorBase.rotation.x = -Math.PI / 2; floorBase.position.set(0, -.01, -100); scene.add(floorBase);
+for (const [x, c] of [[-2.2, 0x28e7fa], [2.2, 0xf14ddd]]) {
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, 220), new THREE.MeshBasicMaterial({ color: c }));
   rail.position.set(x, .02, -100); scene.add(rail);
 }
-const lane = new THREE.Mesh(new THREE.BoxGeometry(.03, .01, 220), new THREE.MeshBasicMaterial({ color: 0x2a3d8f }));
-lane.position.set(0, .015, -100); scene.add(lane);
-// 앞으로 다가오는 사각 터널 프레임
+// 앞으로 다가오는 터널 프레임 (시안·마젠타·바이올렛)
 const frames = [];
 const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(4.6, 3.4, .01));
+const FRAME_COLORS = [0x28e7fa, 0x9778ff, 0xf14ddd, 0x9778ff];
 for (let i = 0; i < 16; i++) {
-  const f = new THREE.LineSegments(frameGeo, new THREE.LineBasicMaterial({ color: i % 2 ? 0x6a4bff : 0x2f6bff, transparent: true, opacity: .55 }));
+  const f = new THREE.LineSegments(frameGeo, new THREE.LineBasicMaterial({ color: FRAME_COLORS[i % 4], transparent: true, opacity: .5 }));
   f.position.set(0, 1.7, -i * 6); scene.add(f); frames.push(f);
 }
-// 별
-{
-  const g = new THREE.BufferGeometry(), n = 500, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = (Math.random() - .5) * 120; a[i * 3 + 1] = Math.random() * 40 + 4; a[i * 3 + 2] = -Math.random() * 120 - 20; }
-  g.setAttribute('position', new THREE.BufferAttribute(a, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xaab8ff, size: .18, fog: false })));
-}
+// 블록이 나오는 포털 (fx_portal)
+const portal = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex('fx_portal'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .9, fog: false }));
+portal.position.set(0, 1.45, -66); portal.scale.set(9, 9, 1); scene.add(portal);
 // 타격 구간 표시
-const hitFrame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.8, 1.5)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22 }));
+const hitFrame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.8, 1.5)), new THREE.LineBasicMaterial({ color: 0xffd278, transparent: true, opacity: .22 }));
 hitFrame.position.set(0, 1.42, Z_HIT); scene.add(hitFrame);
 
-// --- 블록 재료 (방향 화살표 텍스처) ---
+// --- 블록: 어두운 금속 상자 + 네온 모서리 + 흰 방향 표시 (가이드의 createNeonBlock 방식) ---
 const BLOCK = .5;
-const boxGeo = new THREE.BoxGeometry(BLOCK, BLOCK, BLOCK);
-const halfGeoH = new THREE.BoxGeometry(BLOCK, BLOCK / 2, BLOCK);   // 위·아래 반쪽
-const halfGeoV = new THREE.BoxGeometry(BLOCK / 2, BLOCK, BLOCK);   // 왼·오른 반쪽
+const boxGeo = new THREE.BoxGeometry(BLOCK, BLOCK, BLOCK * .72);
+const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+const halfGeoH = new THREE.BoxGeometry(BLOCK, BLOCK / 2, BLOCK * .72);   // 위·아래 반쪽
+const halfGeoV = new THREE.BoxGeometry(BLOCK / 2, BLOCK, BLOCK * .72);   // 왼·오른 반쪽
+const arrowGeo = (() => {
+  const s = new THREE.Shape(), k = BLOCK / .9;   // 가이드 화살표 모양을 블록 크기에 맞춤
+  s.moveTo(-.04 * k, -.24 * k); s.lineTo(.04 * k, -.24 * k); s.lineTo(.04 * k, .09 * k); s.lineTo(.16 * k, .01 * k); s.lineTo(.21 * k, .08 * k);
+  s.lineTo(0, .27 * k); s.lineTo(-.21 * k, .08 * k); s.lineTo(-.16 * k, .01 * k); s.lineTo(-.04 * k, .09 * k); s.closePath();
+  return new THREE.ShapeGeometry(s);
+})();
+const ringGeo = new THREE.TorusGeometry(.18 * BLOCK / .9, .03, 8, 32);
+const markMat = new THREE.MeshBasicMaterial({ color: 0xf0fcff });
 const matCache = {};
-function faceTex(dir, css) {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  const grd = g.createLinearGradient(0, 0, 0, 256); grd.addColorStop(0, css); grd.addColorStop(1, '#1a1030');
-  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
-  g.lineWidth = 14; g.strokeStyle = 'rgba(255,255,255,.55)'; g.strokeRect(10, 10, 236, 236);
-  g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(255,255,255,.8)'; g.shadowBlur = 18;
-  if (dir === 'any') { g.beginPath(); g.arc(128, 128, 46, 0, Math.PI * 2); g.fill(); }
-  else {
-    g.translate(128, 128); g.rotate({ up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[dir]);
-    g.beginPath(); g.moveTo(0, -78); g.lineTo(70, 6); g.lineTo(30, 6); g.lineTo(30, 70); g.lineTo(-30, 70); g.lineTo(-30, 6); g.lineTo(-70, 6); g.closePath(); g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+function blockMats(p) {
+  if (matCache[p]) return matCache[p];
+  const c = COLORS[p].three;
+  return (matCache[p] = {
+    body: new THREE.MeshStandardMaterial({ color: 0x15243a, metalness: .6, roughness: .28, emissive: c, emissiveIntensity: .12 }),
+    edge: new THREE.LineBasicMaterial({ color: c }),
+    glow: new THREE.SpriteMaterial({ map: tex('tex_radial_glow'), color: c, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })
+  });
 }
-function blockMats(p, dir) {
-  const k = p + dir; if (matCache[k]) return matCache[k];
-  const col = COLORS[p];
-  const side = new THREE.MeshStandardMaterial({ color: col.three, emissive: col.three, emissiveIntensity: .25, roughness: .35, metalness: .15 });
-  const tex = faceTex(dir, col.css);
-  const front = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .55, roughness: .4 });
-  return (matCache[k] = { arr: [side, side, side, side, front, side], side });
+function makeBlock(p, dir) {
+  const m = blockMats(p), g = new THREE.Group();
+  g.add(new THREE.Mesh(boxGeo, m.body));
+  g.add(new THREE.LineSegments(edgeGeo, m.edge));
+  const glow = new THREE.Sprite(m.glow); glow.scale.set(BLOCK * 2.2, BLOCK * 2.2, 1); glow.position.z = -.05; g.add(glow);
+  const mark = new THREE.Mesh(dir === 'any' ? ringGeo : arrowGeo, markMat);
+  mark.position.z = BLOCK * .37;
+  if (dir !== 'any') mark.rotation.z = -{ up: 0, right: 90, down: 180, left: 270 }[dir] * Math.PI / 180;
+  g.add(mark);
+  return g;
+}
+function fadeBlock(g, op) {   // 놓친 블록을 반투명하게
+  g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = op; } });
 }
 
-// --- 세이버 ---
+// --- 세이버 (가이드의 createNeonBlade 방식: 금속 손잡이 + 흰 코어 + 색 오라) ---
 function makeSaber(p) {
   const col = COLORS[p].three, g = new THREE.Group();
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.04, .045, .3, 14), new THREE.MeshStandardMaterial({ color: 0x2a3045, metalness: .7, roughness: .3 }));
-  handle.position.y = .15;
-  const guard = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .03, 18), new THREE.MeshStandardMaterial({ color: 0xc9d3ff, metalness: .9, roughness: .2 }));
-  guard.position.y = .31;
-  const blade = new THREE.Mesh(new THREE.CylinderGeometry(.022, .026, 1.2, 14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  blade.position.y = .92;
-  const glow = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1.24, 16), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false }));
-  glow.position.y = .92;
-  g.add(handle, guard, blade, glow);
+  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(.045, .055, .3, 14), new THREE.MeshStandardMaterial({ color: 0x506078, metalness: .8, roughness: .25 }));
+  hilt.position.y = .15;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.06, .012, 8, 24), new THREE.MeshBasicMaterial({ color: col }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = .3;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(.018, .025, 1.2, 12), new THREE.MeshBasicMaterial({ color: 0xeaffff }));
+  core.position.y = .9;
+  const aura = new THREE.Mesh(new THREE.CylinderGeometry(.045, .055, 1.2, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false }));
+  aura.position.y = .9;
+  const halo = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 1.26, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .14, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.y = .9;
+  g.add(hilt, ring, core, aura, halo);
   const o = { g, p, kx: 0, kz: 0, base: new THREE.Vector3(0, .5, 2.15),
     kick(dir) { if (dir === 'left') this.kz += 1.1; if (dir === 'right') this.kz -= 1.1; if (dir === 'up') this.kx -= .9; if (dir === 'down') this.kx += .9; },
     update(roll, pitch, dt) {
@@ -882,36 +958,62 @@ function makeSaber(p) {
 }
 const sabers = [makeSaber(0), makeSaber(1)];
 
-// --- 효과 (반쪽 블록, 불꽃, 베기 궤적) ---
+// --- 효과 (디자인 효과 그림을 스프라이트로: 확대·회전·페이드는 여기서) ---
 const effects = [];
+function fxSprite(name, pos, { size = 1, grow = 1.6, life = .4, spin = 0, color, vel, gravity = 0, startOp = 1 } = {}) {
+  const m = new THREE.SpriteMaterial({ map: tex(name), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: startOp });
+  if (color != null) m.color.set(color);
+  const s = new THREE.Sprite(m); s.position.copy(pos); s.scale.set(size, size, 1); scene.add(s);
+  const v = vel ? vel.clone() : null;
+  effects.push({ life, t: 0,
+    upd(dt) { const k = this.t / this.life, sc = size * (1 + (grow - 1) * k); s.scale.set(sc, sc, 1); m.rotation += spin * dt; m.opacity = startOp * (1 - k);
+      if (v) { v.y -= gravity * dt; s.position.addScaledVector(v, dt); } },
+    kill() { scene.remove(s); m.dispose(); } });
+  return s;
+}
 function burst(pos, color) {
-  const n = 40, g = new THREE.BufferGeometry(), a = new Float32Array(n * 3), v = [];
+  const n = 36, g = new THREE.BufferGeometry(), a = new Float32Array(n * 3), v = [];
   for (let i = 0; i < n; i++) { a.set([pos.x, pos.y, pos.z], i * 3); const d = new THREE.Vector3(Math.random() - .5, Math.random() - .3, Math.random() - .5).normalize().multiplyScalar(2 + Math.random() * 3); v.push(d); }
   g.setAttribute('position', new THREE.BufferAttribute(a, 3));
-  const m = new THREE.PointsMaterial({ color, size: .07, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const m = new THREE.PointsMaterial({ color, size: .06, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const pts = new THREE.Points(g, m); scene.add(pts);
-  effects.push({ life: .7, t: 0, upd(dt) { const arr = g.attributes.position.array; for (let i = 0; i < n; i++) { v[i].y -= 6 * dt; arr[i * 3] += v[i].x * dt; arr[i * 3 + 1] += v[i].y * dt; arr[i * 3 + 2] += v[i].z * dt; } g.attributes.position.needsUpdate = true; m.opacity = 1 - this.t / this.life; },
+  effects.push({ life: .6, t: 0, upd(dt) { const arr = g.attributes.position.array; for (let i = 0; i < n; i++) { v[i].y -= 6 * dt; arr[i * 3] += v[i].x * dt; arr[i * 3 + 1] += v[i].y * dt; arr[i * 3 + 2] += v[i].z * dt; } g.attributes.position.needsUpdate = true; m.opacity = 1 - this.t / this.life; },
     kill() { scene.remove(pts); g.dispose(); m.dispose(); } });
 }
-function splitBlock(mesh, p, dir, color) {
+function splitBlock(block, p, dir, color, perfect) {
+  const pos = block.position.clone();
   const horiz = dir === 'left' || dir === 'right' || dir === 'any';
-  const geo = horiz ? halfGeoH : halfGeoV, mat = blockMats(p, 'any').side;
+  const geo = horiz ? halfGeoH : halfGeoV, mats = blockMats(p);
   for (const s of [-1, 1]) {
-    const h = new THREE.Mesh(geo, mat); h.position.copy(mesh.position);
+    const h = new THREE.Group(); h.add(new THREE.Mesh(geo, mats.body)); h.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.edge));
+    h.position.copy(pos);
     if (horiz) h.position.y += s * BLOCK / 4; else h.position.x += s * BLOCK / 4;
     const vel = horiz ? new THREE.Vector3((dir === 'left' ? -1.5 : 1.5), s * 2.4, 1) : new THREE.Vector3(s * 2.4, dir === 'up' ? 1.5 : -1.5, 1);
     scene.add(h);
-    effects.push({ life: .6, t: 0, upd(dt) { h.position.addScaledVector(vel, dt); vel.y -= 5 * dt; h.rotation.x += dt * 5 * s; h.rotation.z += dt * 4 * s; const k = Math.max(.01, 1 - this.t / this.life); h.scale.setScalar(k); }, kill() { scene.remove(h); } });
+    effects.push({ life: .6, t: 0, upd(dt) { h.position.addScaledVector(vel, dt); vel.y -= 5 * dt; h.rotation.x += dt * 5 * s; h.rotation.z += dt * 4 * s; h.scale.setScalar(Math.max(.01, 1 - this.t / this.life)); },
+      kill() { scene.remove(h); h.children[1].geometry.dispose(); } });
   }
-  burst(mesh.position, color);
+  // 타격 링(왼쪽=시안, 오른쪽=마젠타) · 완벽이면 금색 크리티컬
+  fxSprite(p === 0 ? 'fx_hit_left' : 'fx_hit_right', pos, { size: .7, grow: 2.4, life: .38, spin: 2 });
+  if (perfect) fxSprite('fx_critical', pos, { size: .9, grow: 2.2, life: .45, spin: -1.5 });
+  // 파편 조각
+  for (let i = 0; i < 4; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 2;
+    fxSprite(p === 0 ? 'fx_shard_cyan' : 'fx_shard_magenta', pos, { size: .22, grow: .6, life: .55, spin: 8 * (Math.random() - .5), vel: new THREE.Vector3(Math.cos(a) * sp, Math.sin(a) * sp + 1, .8), gravity: 6 });
+  }
+  burst(pos, color);
 }
+function missFx(pos) { fxSprite('fx_miss', pos, { size: .6, grow: 1.5, life: .45 }); }
+function comboFx(p) { fxSprite('fx_shockwave', new THREE.Vector3(game.players === 1 ? 0 : (p === 0 ? -.62 : .62), 1.42, Z_HIT), { size: 1.2, grow: 3.2, life: .55 }); }
 function slash(p, dir, x) {
-  const m = new THREE.MeshBasicMaterial({ color: COLORS[p].three, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  // 베기 궤적: fx_slash_right(가로) / fx_slash_up(세로) 그림을 방향에 맞게 돌려서 사용
   const vert = dir === 'up' || dir === 'down';
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(vert ? .07 : 1.5, vert ? 1.3 : .07), m);
   const d = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0], any: [1, 0] }[dir];
-  mesh.position.set(x - d[0] * .5, 1.42 - d[1] * .45, Z_HIT + .1); scene.add(mesh);
-  effects.push({ life: .18, t: 0, upd(dt) { mesh.position.x += d[0] * 6 * dt; mesh.position.y += d[1] * 5 * dt; m.opacity = .9 * (1 - this.t / this.life); }, kill() { scene.remove(mesh); mesh.geometry.dispose(); m.dispose(); } });
+  const m = new THREE.SpriteMaterial({ map: tex(vert ? 'fx_slash_up' : 'fx_slash_right'), color: COLORS[p].three, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  if (dir === 'down' || dir === 'left') m.rotation = Math.PI;
+  const s = new THREE.Sprite(m); s.scale.set(1.7, 1.7, 1);
+  s.position.set(x - d[0] * .45, 1.42 - d[1] * .4, Z_HIT + .12); scene.add(s);
+  effects.push({ life: .2, t: 0, upd(dt) { s.position.x += d[0] * 5 * dt; s.position.y += d[1] * 4 * dt; m.opacity = 1 - this.t / this.life; }, kill() { scene.remove(s); m.dispose(); } });
 }
 
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -960,6 +1062,7 @@ const game = {
     show(null); $('#hud').hidden = false; $('#hudP1').hidden = this.players < 2;
     $('#hudTitle').textContent = `${DIFF[this.diff].emoji} ${DIFF[this.diff].name} · ${this.chart.bpm} BPM · ${this.mode === 'robot' ? '🐹 햄스터 모드' : '⌨️ 키보드 연습'}`;
     for (const i of [0, 1]) sabers[i].g.visible = i < this.players;
+    setBackdrop(this.players > 1 ? 'duo' : 'solo'); this.lastCd = null;
     for (const i of [0, 1]) { const r = P[i].robot; if (r && i < this.players) r.setLed(COLORS[i].rgb); }
     this.hud();
   },
@@ -967,7 +1070,7 @@ const game = {
     const t = music.time(), ch = this.chart;
     // 블록 생성
     while (this.next < ch.notes.length && ch.notes[this.next].t - t < 70 / ch.speed) {
-      const n = ch.notes[this.next++], mesh = new THREE.Mesh(boxGeo, blockMats(n.p, n.dir).arr);
+      const n = ch.notes[this.next++], mesh = makeBlock(n.p, n.dir);
       const baseX = this.players === 1 ? 0 : (n.p === 0 ? -.62 : .62), dx = .34, lo = 1.12, hi = 1.72;
       const pos = { up: [baseX + (n.r < .5 ? -dx : dx), hi], down: [baseX + (n.r < .5 ? -dx : dx), lo], left: [baseX - dx, n.r < .5 ? lo : hi], right: [baseX + dx, n.r < .5 ? lo : hi], any: [baseX, 1.42] }[n.dir];
       mesh.position.set(pos[0], pos[1], -70); scene.add(mesh);
@@ -988,7 +1091,11 @@ const game = {
     const L = music.length();
     $('#hudProg').style.width = clamp(t / L * 100, 0, 100) + '%';
     const firstT = ch.notes.length ? ch.notes[0].t : 0, spb = 60 / ch.bpm;
-    $('#hudMsg').textContent = t < 0 ? '' : t < firstT - spb * 4 ? '준비!' : t < firstT ? ['', '1', '2', '3'][Math.ceil((firstT - t) / spb)] || '' : '';
+    const cd = t < 0 ? '' : t < firstT - spb * 4 ? 'ready' : t < firstT ? (['', '1', '2', '3'][Math.ceil((firstT - t) / spb)] || '') : '';
+    if (cd !== this.lastCd) {                      // 카운트다운 그림 (ui_countdown_3/2/1)
+      this.lastCd = cd;
+      $('#hudMsg').innerHTML = cd === 'ready' ? '준비!' : cd ? `<img src="assets/ui_countdown_${cd}.svg" alt="${cd}">` : '';
+    }
     if (t > L + .6 && !this.ended) this.finish();
   },
   onSwing(p, dir, tPerf, offset = 0, info) {
@@ -1009,7 +1116,8 @@ const game = {
     if (kind === 'perfect' || kind === 'good') {
       const mult = 1 + Math.min(3, Math.floor(st.combo / 8));
       st.score += (kind === 'perfect' ? 100 : 60) * mult; st.combo++; st.maxCombo = Math.max(st.maxCombo, st.combo); st[kind]++;
-      b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three);
+      b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three, kind === 'perfect');
+      if (st.combo > 0 && st.combo % 10 === 0) comboFx(b.p);
       music.sfxHit(kind === 'perfect');
       popup(kind === 'perfect' ? '완벽!' : '좋아!', kind === 'perfect' ? 'pf' : 'gd', x, y);
       if (r && settings.robotBeep) r.beep(880, 80);
@@ -1019,7 +1127,7 @@ const game = {
       popup(kind === 'wrong' ? `방향 틀림 (${ARROW[b.dir]})` : '놓침', kind === 'wrong' ? 'wr' : 'ms', x, y);
       music.sfxMiss();
       if (r && settings.robotBeep) r.beep(220, 150);
-      b.mesh.material = blockMats(b.p, b.dir).arr.map(m => { const c = m.clone(); c.transparent = true; c.opacity = .35; return c; });
+      fadeBlock(b.mesh, .35); missFx(b.mesh.position);
     }
     this.hud();
   },
@@ -1030,15 +1138,16 @@ const game = {
       $(`#hudP${i} .hud-sub`).textContent = `콤보 ${s.combo} · ×${mult}`;
     }
     const c = this.players === 1 ? this.stats[0].combo : Math.max(this.stats[0].combo, this.stats[1].combo);
-    $('#hudCombo').innerHTML = c >= 3 ? `${c}<small>콤보!</small>` : '';
+    const hc = $('#hudCombo'), html = c >= 3 ? `${c}<small>COMBO</small>` : '';
+    if (hc.innerHTML !== html) { hc.innerHTML = html; hc.classList.remove('bump'); void hc.offsetWidth; if (html) hc.classList.add('bump'); }
   },
   finish() {
-    this.ended = true; this.running = false; music.stop();
+    this.ended = true; this.running = false; music.stop(); setBackdrop('idle');
     for (const i of [0, 1]) { const r = P[i].robot; if (r) { r.setLed(COLORS[i].rgb.map(v => v * .25)); } }
     setTimeout(() => { $('#hud').hidden = true; showResult(); }, 700);
   },
   quit() {
-    this.running = false; this.paused = false; music.stop(); music.resume();
+    this.running = false; this.paused = false; music.stop(); music.resume(); setBackdrop('idle');
     this.blocks.forEach(b => scene.remove(b.mesh)); this.blocks = []; $('#hud').hidden = true;
     for (const i of [0, 1]) { const r = P[i].robot; if (r) r.setLed(COLORS[i].rgb.map(v => v * .25)); }
   }
@@ -1051,30 +1160,34 @@ function pauseGame() { if (!game.running || game.paused) return; game.paused = t
 function resumeGame() { if (!game.paused) return; game.paused = false; music.resume(); show(null); }
 function accuracy(s) { const n = s.perfect + s.good + s.miss + s.wrong; return n ? (s.perfect + s.good * .6) / n * 100 : 0; }
 function gradeOf(a) { return a >= 90 ? 'S' : a >= 80 ? 'A' : a >= 65 ? 'B' : 'C'; }
-const GRADE_COLOR = { S: '#ffd04a', A: '#3ddc97', B: '#5b8cff', C: '#b3bddc' };
+const GRADE_COLOR = { S: '#ffd278', A: '#ffd278', B: '#28e7fa', C: '#94a9c4' };
+const GRADE_FRAME = { S: 'frame_gold', A: 'frame_gold', B: 'frame_cyan', C: 'frame_steel' };
+const GRADE_CHAR = { S: 'character_victory', A: 'character_happy', B: 'character_ready', C: 'character_surprised' };
+const GRADE_TALK = { S: '최고예요! 완벽한 검술!', A: '아주 잘했어요!', B: '좋아요, 조금만 더!', C: '괜찮아요, 다시 도전!' };
 function showResult() {
   const best = LS.get('hsaber.best', {}), key = `${game.mode}-${game.players}p-${game.diff}`;
-  let html = '';
+  let html = '', anyBest = false;
   for (let i = 0; i < game.players; i++) {
     const s = game.stats[i], acc = accuracy(s), g = gradeOf(acc), bk = key + (game.players > 1 ? `-${i}` : '');
-    const isBest = s.score > (best[bk] || 0); if (isBest) best[bk] = s.score;
-    html += `<div class="box" style="margin-bottom:14px">
-      ${game.players > 1 ? `<h3>${i === 0 ? '🔴 1P 빨강' : '🔵 2P 파랑'}</h3>` : ''}
-      <div style="display:flex;align-items:center;justify-content:center;gap:30px">
-        <div class="grade" style="color:${GRADE_COLOR[g]}">${g}</div>
-        <div style="text-align:left"><div style="font-size:22px" class="muted">점수</div><div style="font-size:56px;font-weight:900">${s.score.toLocaleString()}</div>
-        <div class="muted" style="font-size:19px">최고 기록 ${(best[bk] || 0).toLocaleString()}점</div>${isBest && s.score > 0 ? '<div class="newbest">🎉 새 최고 기록!</div>' : ''}</div>
+    const isBest = s.score > (best[bk] || 0) && s.score > 0; if (isBest) { best[bk] = s.score; anyBest = true; }
+    html += `<div class="box" style="margin-bottom:14px;border-top-color:${COLORS[i].css}">
+      ${game.players > 1 ? `<h3 style="color:${COLORS[i].css}">${i === 0 ? '1P 시안 세이버' : '2P 마젠타 세이버'}</h3>` : ''}
+      <div class="res-top">
+        <img class="chr float" src="assets/${GRADE_CHAR[g]}.svg" alt="" style="width:${game.players > 1 ? 120 : 160}px;height:${game.players > 1 ? 120 : 160}px">
+        <div class="grade" style="color:${GRADE_COLOR[g]};background-image:url(assets/${GRADE_FRAME[g]}.svg)">${g}</div>
+        <div style="text-align:left"><div style="font-size:20px" class="muted">점수 · ${GRADE_TALK[g]}</div><div style="font-size:54px;font-weight:900;color:${COLORS[i].css}">${s.score.toLocaleString()}</div>
+        <div class="muted" style="font-size:19px"><img src="assets/icon_trophy.svg" alt="" style="width:24px;vertical-align:middle"> 최고 기록 ${(best[bk] || 0).toLocaleString()}점</div>${isBest ? '<div class="newbest">🎉 새 최고 기록!</div>' : ''}</div>
       </div>
       <div class="res-grid">
         <div><b>${acc.toFixed(1)}%</b><span>정확도</span></div><div><b>${s.maxCombo}</b><span>최대 콤보</span></div>
-        <div><b style="color:var(--gold)">${s.perfect}</b><span>완벽</span></div><div><b style="color:#7ef0b9">${s.good}</b><span>좋아</span></div>
-        <div><b style="color:#ff7a88">${s.miss}</b><span>놓침</span></div><div><b style="color:#ffa66b">${s.wrong}</b><span>방향 틀림</span></div>
+        <div><b class="gd">${s.perfect}</b><span>완벽</span></div><div><b class="cy">${s.good}</b><span>좋아</span></div>
+        <div><b class="mg">${s.miss}</b><span>놓침</span></div><div><b style="color:#ffb0ef">${s.wrong}</b><span>방향 틀림</span></div>
         <div><b>${DIFF[game.diff].name}</b><span>난이도</span></div><div><b>${game.mode === 'robot' ? '🐹' : '⌨️'}</b><span>${game.mode === 'robot' ? '햄스터' : '키보드'}</span></div>
       </div></div>`;
   }
   LS.set('hsaber.best', best);
-  $('#resTitle').textContent = game.players > 1 ? '🏁 결과 — 2인 대결' : '🏁 결과';
-  $('#resBody').innerHTML = html;
+  $('#resTitle').innerHTML = `<img class="ic" src="assets/icon_trophy.svg" alt="" style="width:40px;vertical-align:middle"> ${game.players > 1 ? '결과 — 2인 대결' : '결과'}`;
+  $('#resBody').innerHTML = (anyBest ? '<img class="confetti" src="assets/fx_confetti.svg" alt="">' : '') + html;
   show('scResult');
 }
 
@@ -1087,7 +1200,7 @@ const calib = {
   nextPlayer() {
     if (!this.queue.length) { this.active = false; openReady('robot'); return; }
     this.p = this.queue.shift(); this.active = true; this.still();
-    $('#calTitle').textContent = `🎯 보정 — ${this.p === 0 ? '🔴 1P 빨강' : '🔵 2P 파랑'} 세이버`;
+    $('#calTitle').innerHTML = `🎯 보정 — <span style="color:${COLORS[this.p].css}">${this.p === 0 ? '1P 시안' : '2P 마젠타'} 세이버</span>`;
     show('scCalib');
   },
   still() { this.notes = {}; this.step = 'still'; this.samples = []; this.t0 = performance.now(); this.render('햄스터를 세이버처럼 세워 들고 2초 동안 가만히 있으세요.'); },
@@ -1138,7 +1251,7 @@ const calib = {
     $('#calNext').textContent = this.queue.length ? '다음 사람 ▶' : '게임 준비 ▶';
     $('#calDirs').innerHTML = DIRS.map((d, k) => {
       const cls = this.step === 'swing' ? (k < this.idx ? 'done' : k === this.idx ? 'now' : '') : (this.step === 'test' ? 'done' : '');
-      return `<div class="dir ${cls}" data-d="${d}"><div class="ar">${ARROW[d]}</div><div class="nm">${DIR_KO[d]}</div><div class="st">${this.step === 'swing' && this.notes && this.notes[d] ? this.notes[d] : ''}</div></div>`;
+      return `<div class="dir ${cls}" data-d="${d}"><img src="assets/block_${COLORS[this.p].hand}_${d}.svg" alt="${ARROW[d]}"><div class="nm">${ARROW[d]} ${DIR_KO[d]}</div><div class="st">${this.step === 'swing' && this.notes && this.notes[d] ? this.notes[d] : ''}</div></div>`;
     }).join('');
   },
   flash(d, note) {
@@ -1218,7 +1331,7 @@ function loadSettingsUI() {
   $('#setTap').checked = settings.tapPause; $('#setBeep').checked = settings.robotBeep;
   $('#setMusic').value = settings.music; $('#setSfx').value = settings.sfx; $('#setFlow').checked = settings.flow;
   $('#axisGrid').innerHTML = [0, 1].map(p => `<div>
-    <b style="font-size:20px">${p === 0 ? '🔴 1P' : '🔵 2P'}</b>
+    <b style="font-size:20px">${p === 0 ? '1P 시안' : '2P 마젠타'}</b>
     <table class="t"><tr><th>게임 방향</th><th>센서 축</th><th>반대로</th></tr>
     ${AXIS_ROWS.map(([nm, hint], k) => `<tr><td>${nm} <span class="muted small">(${hint})</span></td>
       <td><select data-p="${p}" data-k="${k}" class="axSrc">${['X', 'Y', 'Z'].map((a, j) => `<option value="${j}" ${settings.players[p].axes[k].src === j ? 'selected' : ''}>센서 ${a}</option>`).join('')}</select></td>
@@ -1255,11 +1368,11 @@ function updateAxisLive() {
 // --- 로봇 점검 화면 ---
 function buildCheck() {
   $('#chkGrid').innerHTML = [0, 1].map(i => `<div class="box">
-    <h3>${i === 0 ? '🔴 1P' : '🔵 2P'} 햄스터 <span class="muted small" id="chkSt${i}"></span></h3>
+    <h3>${i === 0 ? '1P 시안' : '2P 마젠타'} 햄스터 <span class="muted small" id="chkSt${i}"></span></h3>
     <table class="t" id="chkT${i}"></table>
     <div class="row-btns" style="justify-content:flex-start;gap:10px;margin-top:12px">
-      <button class="b3 sm red" data-led="${i}" data-c="#ff0000">LED 빨강</button>
-      <button class="b3 sm blue" data-led="${i}" data-c="#0050ff">LED 파랑</button>
+      <button class="b3 sm blue" data-led="${i}" data-c="#28e7fa">LED 시안</button>
+      <button class="b3 sm purple" data-led="${i}" data-c="#f14ddd">LED 마젠타</button>
       <button class="b3 sm green" data-led="${i}" data-c="#00ff40">LED 초록</button>
       <button class="b3 sm gray" data-led="${i}" data-c="#000000">LED 끄기</button>
     </div>
@@ -1365,6 +1478,8 @@ function loop(now) {
   const moving = !game.running || !game.paused;
   const spd = game.running ? game.chart.speed : 3;
   if (moving) for (const f of frames) { f.position.z += spd * dt; if (f.position.z > 3.5) f.position.z -= 96; }
+  if (moving) { gridTex.offset.y = (gridTex.offset.y + spd * dt / (220 / 70)) % 1; portal.material.rotation += dt * .6; }
+  portal.material.opacity = game.running ? .95 : .55;
   if (game.running && !game.paused) game.frame(dt);
   for (const i of [0, 1]) {
     const robotMode = game.mode === 'robot' && P[i].robot;
