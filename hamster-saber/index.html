@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>햄스터 리듬 검술 — 햄스터S AI 체험</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+<style>
+:root{
+  --bg:#070b1a; --panel:rgba(16,22,46,.92); --text:#f2f5ff; --muted:#b3bddc; --line:rgba(255,255,255,.14);
+  --red:#ff4d5e; --blue:#3d8bff; --gold:#ffd04a; --ok:#3ddc97; --warn:#ff8a3d;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden;
+  font-family:'Pretendard','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif}
+[hidden]{display:none !important}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+.muted{color:var(--muted)} .small{font-size:16px}
+h1{font-size:46px;margin:0;letter-spacing:-.02em;line-height:1.15}
+h2{font-size:34px;margin:0 0 12px;letter-spacing:-.01em}
+h3{font-size:24px;margin:0 0 10px}
+p,li,label,td,th{font-size:19px;line-height:1.55}
+
+/* ---------- 화면(오버레이) ---------- */
+.screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;z-index:10;overflow:auto;
+  background:radial-gradient(ellipse at 50% 40%,rgba(7,11,26,.35),rgba(7,11,26,.9))}
+.screen.on{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:30px 36px;width:100%;max-width:1040px;
+  box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(8px);margin:auto}
+.title-row{display:flex;gap:20px;align-items:center;margin-bottom:16px}
+.logo{font-size:64px;white-space:nowrap;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))}
+.safety{background:linear-gradient(90deg,rgba(255,138,61,.22),rgba(255,138,61,.08));border:2px solid rgba(255,138,61,.7);
+  border-radius:16px;padding:12px 18px;font-size:20px;margin:6px 0 18px}
+.warn{background:rgba(255,77,94,.16);border:2px solid rgba(255,77,94,.6);border-radius:14px;padding:10px 16px;font-size:18px;margin-bottom:14px}
+
+/* ---------- 3D 버튼 ---------- */
+.b3{--c1:#5b8cff;--c2:#3462e6;--sh:#1f3c9e;
+  font:inherit;font-weight:800;font-size:21px;color:#fff;border:0;cursor:pointer;border-radius:18px;padding:14px 26px;
+  background:linear-gradient(180deg,var(--c1),var(--c2));
+  box-shadow:0 7px 0 var(--sh),0 12px 22px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.35);
+  text-shadow:0 2px 0 rgba(0,0,0,.25);transform:translateY(0);transition:transform .07s,box-shadow .07s,filter .15s;
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;user-select:none;white-space:nowrap}
+.b3:hover{filter:brightness(1.08)}
+.b3:active{transform:translateY(6px);box-shadow:0 1px 0 var(--sh),0 4px 10px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,.3)}
+.b3:disabled{filter:grayscale(.85) brightness(.7);cursor:not-allowed;transform:none}
+.b3.lg{font-size:24px;padding:16px 30px;border-radius:20px}
+.b3.xl{font-size:28px;padding:20px 34px;border-radius:22px;box-shadow:0 9px 0 var(--sh),0 16px 28px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.35)}
+.b3.xl:active{transform:translateY(8px)}
+.b3.sm{font-size:18px;padding:10px 16px;border-radius:14px;box-shadow:0 5px 0 var(--sh),0 8px 14px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,.3)}
+.b3.sm:active{transform:translateY(4px)}
+.b3.green{--c1:#43e39c;--c2:#16b46c;--sh:#0b7445}
+.b3.orange{--c1:#ffb547;--c2:#f2861b;--sh:#a5520a}
+.b3.gray{--c1:#7d88aa;--c2:#56607f;--sh:#353c55}
+.b3.red{--c1:#ff7180;--c2:#e83448;--sh:#9b1626}
+.b3.purple{--c1:#a98bff;--c2:#7a55f0;--sh:#4a2ba8}
+.b3.blue{--c1:#5b8cff;--c2:#3462e6;--sh:#1f3c9e}
+.b3.on{outline:4px solid var(--gold);outline-offset:3px}
+
+/* ---------- 시작 화면 ---------- */
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
+.slot{border:2px solid var(--line);border-radius:20px;padding:16px 18px;background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:10px}
+.slot-h{font-size:22px;font-weight:800;display:flex;align-items:center;gap:8px}
+.slot-h small{font-size:16px;color:var(--muted);font-weight:600}
+.slot-s{font-size:18px;color:var(--muted);min-height:28px}
+.slot-s b{color:var(--text)}
+.dot{width:16px;height:16px;border-radius:50%;display:inline-block;box-shadow:0 0 12px currentColor}
+.dot.red{background:var(--red);color:var(--red)} .dot.blue{background:var(--blue);color:var(--blue)}
+.grid-btns{display:grid;grid-template-columns:1fr 1fr;gap:18px 18px;margin-bottom:14px}
+.row-btns{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:18px}
+
+/* ---------- 보정 화면 ---------- */
+.cal-step{font-size:30px;font-weight:800;margin:6px 0 10px}
+.bar{height:22px;border-radius:12px;background:rgba(255,255,255,.1);overflow:hidden;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--ok),#9cf5c9);border-radius:12px;width:0}
+.dirs{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+.dir{border:3px solid var(--line);border-radius:20px;padding:12px;text-align:center;background:rgba(255,255,255,.04);transition:all .15s}
+.dir .ar{font-size:54px;line-height:1.1;font-weight:900}
+.dir .nm{font-size:20px;font-weight:700}
+.dir .st{font-size:16px;color:var(--muted);min-height:22px}
+.dir.now{border-color:var(--gold);box-shadow:0 0 24px rgba(255,208,74,.45);transform:translateY(-3px)}
+.dir.done{border-color:var(--ok);background:rgba(61,220,151,.12)}
+.dir.flash{background:rgba(255,208,74,.35)}
+.meter{position:relative;height:30px;border-radius:14px;background:rgba(255,255,255,.08);overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#3d8bff,#a98bff);width:0;transition:width .05s}
+.meter b{position:absolute;top:-4px;bottom:-4px;width:4px;background:var(--gold);box-shadow:0 0 10px var(--gold)}
+.cal-msg{font-size:21px;min-height:34px;margin:10px 0;font-weight:700}
+.sens-row{display:flex;align-items:center;gap:14px;font-size:19px;margin-top:12px}
+.sens-row input{flex:1}
+input[type=range]{accent-color:var(--gold);height:28px}
+
+/* ---------- 난이도 ---------- */
+.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0}
+.diff{border:3px solid var(--line);border-radius:22px;padding:18px;text-align:center;cursor:pointer;background:rgba(255,255,255,.04);
+  box-shadow:0 8px 0 rgba(0,0,0,.35);transition:transform .08s}
+.diff:active{transform:translateY(4px)}
+.diff.sel{border-color:var(--gold);background:rgba(255,208,74,.14);box-shadow:0 8px 0 rgba(150,110,0,.6),0 0 28px rgba(255,208,74,.35)}
+.diff .dn{font-size:32px;font-weight:900} .diff .db{font-size:20px;color:var(--muted)} .diff .dr{font-size:18px;margin-top:6px}
+
+/* ---------- 결과 ---------- */
+.grade{font-size:130px;font-weight:900;line-height:1;text-shadow:0 8px 0 rgba(0,0,0,.35),0 0 40px currentColor}
+.res-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+.res-grid div{background:rgba(255,255,255,.06);border-radius:16px;padding:12px;text-align:center}
+.res-grid b{display:block;font-size:34px}
+.res-grid span{font-size:17px;color:var(--muted)}
+.newbest{font-size:26px;font-weight:900;color:var(--gold);animation:pulse 1s infinite alternate}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.06)}}
+
+/* ---------- 설정/점검 표 ---------- */
+table.t{border-collapse:collapse;width:100%}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left}
+table.t th{color:var(--muted);font-weight:600}
+select,input[type=number]{font:inherit;font-size:19px;background:#0e1530;color:var(--text);border:2px solid var(--line);border-radius:10px;padding:6px 10px}
+.chk{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.chk input{width:22px;height:22px;accent-color:var(--gold)}
+.set-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.box{border:2px solid var(--line);border-radius:18px;padding:16px 18px;background:rgba(255,255,255,.035)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.led-sw{display:inline-block;width:26px;height:26px;border-radius:50%;vertical-align:middle;border:2px solid rgba(255,255,255,.4)}
+
+/* ---------- 게임 HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+.hud-top{position:absolute;top:14px;left:14px;right:14px;display:flex;gap:14px;align-items:flex-start}
+.hud-p{background:rgba(10,14,32,.72);border:2px solid var(--line);border-radius:18px;padding:10px 18px;min-width:230px}
+.hud-p.p0{border-color:rgba(255,77,94,.7)} .hud-p.p1{border-color:rgba(61,139,255,.7)}
+.hud-name{font-size:17px;font-weight:800;color:var(--muted)}
+.hud-score{font-size:40px;font-weight:900;line-height:1.1}
+.hud-sub{font-size:18px;color:var(--muted)}
+.hud-ai{font-size:17px;color:var(--gold);min-height:24px}
+.hud-mid{flex:1;text-align:center;background:rgba(10,14,32,.6);border-radius:16px;padding:8px 14px;border:2px solid var(--line)}
+.hud-mid .hm-t{font-size:19px;font-weight:800}
+.prog{height:12px;border-radius:8px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:6px}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ff9d4a)}
+.hud-pause{pointer-events:auto}
+#hudCombo{position:absolute;left:0;right:0;bottom:16%;text-align:center;font-size:58px;font-weight:900;text-shadow:0 5px 0 rgba(0,0,0,.4),0 0 24px rgba(255,208,74,.6);color:var(--gold)}
+#hudCombo small{display:block;font-size:22px;color:var(--text)}
+#hudMsg{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:72px;font-weight:900;text-shadow:0 6px 0 rgba(0,0,0,.45)}
+#judgeLayer{position:fixed;inset:0;pointer-events:none;z-index:6}
+.judge{position:absolute;transform:translate(-50%,-50%);font-size:40px;font-weight:900;text-shadow:0 4px 0 rgba(0,0,0,.5);animation:jup .75s ease-out forwards;white-space:nowrap}
+.judge.pf{color:var(--gold)} .judge.gd{color:#7ef0b9} .judge.ms{color:#ff7a88} .judge.wr{color:#ffa66b;font-size:32px}
+@keyframes jup{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-150%) scale(1)}}
+
+/* ---------- 디버그 / 모의 로봇 / 토스트 ---------- */
+#dbg{position:fixed;right:12px;top:12px;width:380px;z-index:30;background:rgba(5,8,20,.93);border:2px solid var(--line);border-radius:16px;padding:12px 14px;font-size:15px}
+#dbg h4{margin:0 0 6px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+#dbg .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:15px}
+#dbg .kv span{color:var(--muted)}
+#dbg canvas{width:100%;height:170px;background:#0a1028;border-radius:10px;margin-top:8px;display:block}
+#dbg .lg{font-size:15px;margin-top:4px}
+#mockPanel{position:fixed;left:12px;bottom:12px;z-index:30;background:rgba(40,20,70,.92);border:2px solid #a98bff;border-radius:16px;padding:10px 14px;font-size:15px;max-width:420px}
+#mockPanel b{font-size:16px}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(30px);opacity:0;z-index:50;background:#1d2752;border:2px solid var(--gold);
+  border-radius:16px;padding:14px 22px;font-size:20px;font-weight:700;transition:all .25s;max-width:90vw;white-space:pre-line;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (max-width:900px){.slots,.grid-btns,.set-grid,.diffs{grid-template-columns:1fr}.res-grid{grid-template-columns:1fr 1fr}h1{font-size:36px}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<!-- ===================== 게임 HUD ===================== -->
+<div id="hud" hidden>
+  <div class="hud-top">
+    <div class="hud-p p0" id="hudP0"><div class="hud-name">🔴 1P · 빨강 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
+    <div class="hud-mid"><div class="hm-t" id="hudTitle">보통 · 110 BPM</div><div class="prog"><i id="hudProg"></i></div></div>
+    <div class="hud-p p1" id="hudP1" hidden><div class="hud-name">🔵 2P · 파랑 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
+    <button class="b3 gray hud-pause" id="btnPause">⏸ 일시정지</button>
+  </div>
+  <div id="hudCombo"></div>
+  <div id="hudMsg"></div>
+</div>
+<div id="judgeLayer"></div>
+
+<!-- ===================== 1. 시작 화면 ===================== -->
+<section class="screen on" id="scStart"><div class="card">
+  <div class="title-row"><div class="logo">🐹⚔️</div>
+    <div><h1>햄스터 리듬 검술</h1><p class="muted" style="margin:4px 0 0">햄스터S를 검처럼 쥐고 휘둘러, 박자에 맞춰 날아오는 블록을 화살표 방향으로 베어 보세요!</p></div></div>
+  <div class="safety">⚠️ <b>안전 수칙</b> — 손목 스트랩을 하거나 주변 2m 이내에 사람이 없는지 확인하세요. 휘두르다 로봇을 놓치면 날아갈 수 있어요.</div>
+  <div id="noSerial" class="warn" hidden>이 브라우저에서는 햄스터를 연결할 수 없어요(Web Serial 미지원). PC용 크롬이나 엣지에서, https 주소나 localhost로 열어 주세요. 키보드 연습은 할 수 있어요.</div>
+  <div class="slots">
+    <div class="slot"><div class="slot-h"><span class="dot red"></span> 1P · 빨강 세이버</div>
+      <div class="slot-s" id="slotS0">연결 안 됨</div>
+      <button class="b3 xl blue" id="btnConn0">🐹 햄스터 연결</button></div>
+    <div class="slot"><div class="slot-h"><span class="dot blue"></span> 2P · 파랑 세이버 <small>(2인용 · 동글 2개 필요)</small></div>
+      <div class="slot-s" id="slotS1">연결 안 됨</div>
+      <button class="b3 lg purple" id="btnConn1">🐹 두 번째 햄스터 연결</button></div>
+  </div>
+  <div class="grid-btns">
+    <button class="b3 xl green" id="btnPlayRobot" disabled>🎯 보정하고 게임 시작</button>
+    <button class="b3 xl orange" id="btnKeyboard">⌨️ 키보드로 연습</button>
+    <button class="b3 xl gray" id="btnSettings">⚙️ 설정</button>
+    <button class="b3 xl gray" id="btnCheck">🔧 로봇 점검</button>
+  </div>
+  <p class="muted small" style="margin:6px 0 0;text-align:center">연결이 안 되면 로보메이션 링크·엔트리 하드웨어 프로그램을 종료하세요 · F2 키: 센서 디버그 패널</p>
+</div></section>
+
+<!-- ===================== 로봇 점검 ===================== -->
+<section class="screen" id="scCheck"><div class="card">
+  <h2>🔧 로봇 점검</h2>
+  <p class="muted" style="margin-top:-6px">햄스터를 연결하면 센서값이 실시간으로 바뀌어요. LED와 소리 버튼으로 명령이 잘 전달되는지 확인하세요.</p>
+  <div class="set-grid" id="chkGrid"></div>
+  <div class="row-btns"><button class="b3 lg gray" data-go="scStart">◀ 처음으로</button><button class="b3 lg purple" id="btnDbgOpen">📈 디버그 패널 (F2)</button></div>
+</div></section>
+
+<!-- ===================== 설정 ===================== -->
+<section class="screen" id="scSettings"><div class="card">
+  <h2>⚙️ 설정</h2>
+  <div class="set-grid">
+    <div class="box">
+      <h3>휘두르기 판정</h3>
+      <div class="sens-row">감도 <input type="range" id="setSens" min="0.4" max="2.5" step="0.05"><b id="setSensV" style="min-width:70px"></b></div>
+      <p class="muted small" style="margin:2px 0 10px">숫자가 작을수록 살짝만 휘둘러도 인식해요. (움직임 크기 기준, 단위 g)</p>
+      <label class="chk"><input type="radio" name="mode" value="ai"> 🤖 AI가 배운 내 동작으로 판정</label><br>
+      <label class="chk"><input type="radio" name="mode" value="axis"> 📐 축 방향으로 판정 (보정 없이)</label>
+      <div class="sens-row">지연 보정 <input type="range" id="setLat" min="0" max="200" step="5"><b id="setLatV" style="min-width:70px"></b></div>
+    </div>
+    <div class="box">
+      <h3>게임·소리</h3>
+      <label class="chk"><input type="checkbox" id="setTap"> 로봇을 톡 두드리면 일시정지/계속</label><br>
+      <label class="chk"><input type="checkbox" id="setBeep"> 로봇 버저로 효과음 내기</label>
+      <div class="sens-row">음악 크기 <input type="range" id="setMusic" min="0" max="1" step="0.05"></div>
+      <div class="sens-row">효과음 크기 <input type="range" id="setSfx" min="0" max="1" step="0.05"></div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="setFlow"> 흐름 제어(RTS/CTS) 사용 <span class="muted small">— 연결이 멈추면 꺼 보세요</span></label>
+    </div>
+  </div>
+  <div class="box" style="margin-top:18px">
+    <h3>축 매핑 <span class="muted small">— 손에 쥐는 방향에 맞게 센서 축을 게임 방향에 연결해요</span></h3>
+    <div class="set-grid" id="axisGrid"></div>
+  </div>
+  <div class="row-btns"><button class="b3 lg green" id="btnSetSave">✔ 저장하고 돌아가기</button></div>
+</div></section>
+
+<!-- ===================== 2. 보정 화면 ===================== -->
+<section class="screen" id="scCalib"><div class="card">
+  <h2 id="calTitle">🎯 보정 — 1P 빨강 세이버</h2>
+  <div class="cal-step" id="calStep"></div>
+  <div class="bar"><i id="calBar"></i></div>
+  <div class="dirs" id="calDirs"></div>
+  <div class="cal-msg" id="calMsg"></div>
+  <div><span class="muted small">지금 움직임 크기</span> <b id="calMagV" class="mono"></b></div>
+  <div class="meter"><i id="calMeter"></i><b id="calThr"></b></div>
+  <div class="sens-row">감도 <input type="range" id="calSens" min="0.4" max="2.5" step="0.05"><b id="calSensV" style="min-width:70px"></b>
+    <span class="muted small">노란 선을 넘으면 '휘두르기'로 인식해요</span></div>
+  <div class="row-btns">
+    <button class="b3 lg gray" id="calRedo">↺ 처음부터 다시</button>
+    <button class="b3 lg orange" id="calSkip">⏭ 이 단계 건너뛰기</button>
+    <button class="b3 lg green" id="calNext" disabled>다음 ▶</button>
+  </div>
+</div></section>
+
+<!-- ===================== 난이도 선택 ===================== -->
+<section class="screen" id="scReady"><div class="card">
+  <h2>🎵 난이도를 고르세요</h2>
+  <p class="muted" id="readyMode" style="margin-top:-6px"></p>
+  <div class="diffs" id="diffs"></div>
+  <div class="row-btns">
+    <button class="b3 lg gray" data-go="scStart">◀ 처음으로</button>
+    <button class="b3 lg orange" id="btnRecal">🎯 다시 보정</button>
+    <button class="b3 xl green" id="btnGo">▶ 게임 시작</button>
+  </div>
+</div></section>
+
+<!-- ===================== 일시정지 ===================== -->
+<section class="screen" id="scPause"><div class="card" style="max-width:620px;text-align:center">
+  <h2>⏸ 일시정지</h2>
+  <p class="muted">로봇을 톡 두드리거나 아래 버튼을 누르면 계속해요.</p>
+  <div class="row-btns"><button class="b3 xl green" id="btnResume">▶ 계속하기</button><button class="b3 xl gray" id="btnQuit">🏠 그만하기</button></div>
+</div></section>
+
+<!-- ===================== 4. 결과 화면 ===================== -->
+<section class="screen" id="scResult"><div class="card" style="text-align:center">
+  <h2 id="resTitle">🏁 결과</h2>
+  <div id="resBody"></div>
+  <div class="row-btns">
+    <button class="b3 xl green" id="btnAgain">🔁 다시 하기</button>
+    <button class="b3 lg orange" data-go="scReady">🎵 난이도 바꾸기</button>
+    <button class="b3 lg gray" id="btnHome">🏠 처음으로</button>
+  </div>
+</div></section>
+
+<!-- ===================== 디버그 패널 (F2) ===================== -->
+<div id="dbg" hidden>
+  <h4>📈 센서 디버그 <span><select id="dbgP"><option value="0">1P</option><option value="1">2P</option></select> <button class="b3 sm gray" id="dbgClose">✕</button></span></h4>
+  <div class="kv" id="dbgKv"></div>
+  <canvas id="dbgCv" width="700" height="320"></canvas>
+  <div class="lg"><span style="color:#ff6b7a">■ X</span> <span style="color:#6bff9e">■ Y</span> <span style="color:#6bb5ff">■ Z</span> (g, 축 매핑 후) · <span style="color:#ffd04a">■ 움직임 크기</span> · <span style="color:#ffffff">┄ 감도</span></div>
+</div>
+<div id="mockPanel" hidden></div>
+<div id="toast"></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* =====================================================================
+   0. 유틸
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const hyp3 = v => Math.hypot(v[0], v[1], v[2]);
+const norm3 = v => { const m = hyp3(v) || 1; return [v[0] / m, v[1] / m, v[2] / m]; };
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+};
+const MOCK = new URLSearchParams(location.search).get('mock') === '1';
+const ENC = new TextEncoder();
+function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+const DIRS = ['up', 'down', 'left', 'right'];
+const DIR_KO = { up: '위', down: '아래', left: '왼쪽', right: '오른쪽', any: '아무 방향' };
+const DIR_TO = { up: '위로', down: '아래로', left: '왼쪽으로', right: '오른쪽으로' };
+const ARROW = { up: '↑', down: '↓', left: '←', right: '→', any: '●' };
+const OPP = { up: 'down', down: 'up', left: 'right', right: 'left' };
+
+/* =====================================================================
+   1. HamsterS — 햄스터S USB BLE 동글 통신 (다른 수업에서도 재사용 가능)
+      · entry-hw app/modules/hamster_s.js 의 규칙과 같은 방식
+      · 사용법:
+          const h = new HamsterS({ onSensor(s){...}, onTap(){...}, onStatus(state){...} });
+          await h.connect();          // 포트 선택 → 열기 → 핸드셰이크
+          h.setLed([255,0,0]);        // 양쪽 LED
+          h.beep(880, 80);            // 버저 880Hz 80ms
+          await h.disconnect();       // 모두 끄고 닫기
+   ===================================================================== */
+class HamsterError extends Error { constructor(code, msg, cause) { super(msg); this.code = code; this.cause = cause; } }
+
+class HamsterS {
+  constructor(opts = {}) {
+    this.onSensor = opts.onSensor || null;   // (sensor, hamster) => void : 센서 패킷마다
+    this.onTap = opts.onTap || null;         // (hamster) => void : 톡 두드림
+    this.onStatus = opts.onStatus || null;   // (state, hamster) => void : 'handshake'|'connected'|'lost'|'disconnected'
+    this.flowControl = opts.flowControl || 'hardware';
+    this.port = null; this.reader = null; this.writer = null;
+    this.connected = false; this.model = ''; this.variant = ''; this.address = '';
+    this.sensor = null; this.lastLine = ''; this.lastPacketAt = 0; this.pps = 0;
+    this.out = { wheelL: 0, wheelR: 0, ledL: [0, 0, 0], ledR: [0, 0, 0], buzzer: 0, note: 0 };
+    this._writing = false; this._pending = null; this._chain = Promise.resolve();
+    this._hs = null; this._watch = null; this._beepT = null; this._tapPrev = null; this._ppsN = 0; this._ppsT = 0;
+  }
+
+  // --- 숫자 → 16진수 문자열 (대문자, 음수는 2의 보수) ---
+  static toHex(v) { v = Math.round(v); if (v < 0) v += 0x100; return (v & 0xff).toString(16).toUpperCase().padStart(2, '0'); }
+  static toHex2(v) { v = Math.round(v); if (v < 0) v += 0x10000; return (v & 0xffff).toString(16).toUpperCase().padStart(4, '0'); }
+
+  // --- 센서 패킷(53자, 첫 글자 '1') 해석 ---
+  static parseSensor(p) {
+    const H = (a, b) => parseInt(p.slice(a, b), 16);
+    const s16 = v => v > 0x7fff ? v - 0x10000 : v;
+    const st = H(34, 36), fl = H(38, 40), bat = (fl >> 1) & 3;
+    return {
+      proxL: H(6, 8), proxR: H(8, 10),
+      ax: s16(H(18, 22)), ay: s16(H(22, 26)), az: s16(H(26, 30)),
+      tapCount: (st >> 4) & 3, fallCount: (st >> 6) & 3,
+      signal: H(36, 38) - 0x100,
+      batteryRaw: bat, battery: bat === 0 ? '정상' : (bat >= 2 ? '부족 (충전 필요)' : '조금 부족'),
+      t: performance.now()
+    };
+  }
+
+  // --- 연결: 포트 선택 → 열기 → "FF" 핸드셰이크 ---
+  async connect(port) {
+    if (this.port) throw new HamsterError('BUSY', '이미 연결되어 있어요.');
+    if (!port) {
+      if (!('serial' in navigator)) throw new HamsterError('NO_SERIAL', '이 브라우저는 Web Serial을 지원하지 않아요.\nPC용 크롬이나 엣지에서 https 또는 localhost 주소로 열어 주세요.');
+      try { port = await navigator.serial.requestPort(); }
+      catch (e) { throw new HamsterError('CANCEL', '포트 선택을 취소했어요.', e); }
+    }
+    try { await port.open({ baudRate: 115200, flowControl: this.flowControl }); }
+    catch (e) {
+      throw new HamsterError('OPEN_FAIL', '포트를 열 수 없어요.\n로보메이션 프로그램을 종료하세요.\n(로보메이션 링크·엔트리 하드웨어 연결 프로그램이 같은 COM 포트를 잡고 있으면 연결되지 않아요)', e);
+    }
+    this.port = port; this.connected = false; this.address = ''; this._tapPrev = null; this._firstSent = false;
+    this.allOff();
+    this.writer = port.writable.getWriter();
+    this._readDone = this._readLoop();
+    this._emit('handshake');
+    try { await this._handshake(); }
+    catch (e) { await this._close(); this._emit('disconnected'); throw e; }
+    this.connected = true;
+    this.lastPacketAt = this._ppsT = performance.now(); this._ppsN = 0; this.pps = 0;
+    this._watch = setInterval(() => this._checkAlive(), 500);
+    this._emit('connected');
+    return this;
+  }
+
+  // --- 연결 해제: 바퀴 0·LED 끔·소리 없음 패킷을 먼저 보내고 닫기 ---
+  async disconnect() {
+    if (!this.port) return;
+    clearInterval(this._watch); this._watch = null;
+    this.allOff();
+    if (this.connected) {
+      for (let i = 0; i < 3; i++) { await Promise.race([this._write(this.offPacket()), sleep(200)]); await sleep(25); }
+    }
+    this.connected = false;
+    await this._close();
+    this._emit('disconnected');
+  }
+
+  // --- 출력 명령 (다음 제어 패킷에 실려 나감) ---
+  setLed(left, right = left) { this.out.ledL = HamsterS._rgb(left); this.out.ledR = HamsterS._rgb(right); }
+  setWheels(l, r) { this.out.wheelL = clamp(Math.round(l), -100, 100); this.out.wheelR = clamp(Math.round(r), -100, 100); }
+  beep(hz, ms = 100) { this.out.note = 0; this.out.buzzer = clamp(hz, 0, 6500); clearTimeout(this._beepT); this._beepT = setTimeout(() => { this.out.buzzer = 0; }, ms); }
+  playNote(note, ms = 300) { this.out.buzzer = 0; this.out.note = clamp(Math.round(note), 0, 88); clearTimeout(this._beepT); this._beepT = setTimeout(() => { this.out.note = 0; }, ms); }
+  allOff() { clearTimeout(this._beepT); Object.assign(this.out, { wheelL: 0, wheelR: 0, ledL: [0, 0, 0], ledR: [0, 0, 0], buzzer: 0, note: 0 }); }
+  static _rgb(c) {
+    if (Array.isArray(c)) return c.map(v => clamp(Math.round(v), 0, 255));
+    if (typeof c === 'string' && /^#?[0-9a-f]{6}$/i.test(c)) { const n = parseInt(c.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    return [0, 0, 0];
+  }
+
+  // --- 제어 패킷 (20바이트 = 16진수 40자) + "-" + 주소 + "\r" ---
+  controlPacket() {
+    const o = this.out, h = v => HamsterS.toHex(v), h2 = v => HamsterS.toHex2(v);
+    let s = '10' + h(o.wheelL) + h(o.wheelR)
+      + o.ledL.map(h).join('') + o.ledR.map(h).join('')
+      + '00' + '0000'          // wheelId, pulse
+      + '00' + '54'            // 라인트레이서 끔, 속도/게인
+      + '40'                   // config: 근접센서 설정 2<<5, 중력 범위 0
+      + '00' + '00' + '00';    // IO 모드, 출력 A, 출력 B
+    if (o.note > 0) s += '01' + h(o.note);
+    else s += h2(Math.round(o.buzzer * 10) + 512);
+    return s + '-' + this.address + '\r';
+  }
+  // 바퀴 0 · LED 꺼짐 · 소리 없음 패킷
+  offPacket() { const keep = this.out; this.out = { wheelL: 0, wheelR: 0, ledL: [0, 0, 0], ledR: [0, 0, 0], buzzer: 0, note: 0 }; const s = this.controlPacket(); this.out = keep; return s; }
+
+  // --- 내부 ---
+  _emit(state) { try { this.onStatus && this.onStatus(state, this); } catch (e) { console.error(e); } }
+  _handshake() {
+    return new Promise((resolve, reject) => {
+      const hs = { resolve, reject };
+      hs.iv = setInterval(() => this._write('FF\r'), 1000);   // 응답이 없으면 1초마다 다시
+      hs.to = setTimeout(() => {
+        clearInterval(hs.iv); this._hs = null;
+        reject(new HamsterError('NO_ROBOT', '햄스터를 찾지 못했어요.\n· 햄스터 전원을 켜고 동글 가까이 두세요.\n· 그래도 안 되면 로보메이션 프로그램을 종료하세요.'));
+      }, 6000);
+      this._hs = hs;
+      this._write('FF\r');
+    });
+  }
+  _onInfo(line) {
+    if (!this._hs) return;
+    const f = line.replace(/[\r\n]+$/, '').split(',').map(x => x.trim());
+    if (f.length < 4) return;
+    const [model, variant, address] = f.slice(-3);
+    if (!/^[0-9A-F]{2}$/i.test(variant) || !/^[0-9A-F]{12}$/i.test(address)) return;
+    const hs = this._hs; this._hs = null; clearInterval(hs.iv); clearTimeout(hs.to);
+    if (model.toUpperCase() !== '0E') { hs.reject(new HamsterError('NOT_HAMSTER_S', `햄스터S가 아닌 로봇이에요. (모델 코드 ${model})`)); return; }
+    this.model = model; this.variant = variant; this.address = address;   // 주소는 받은 그대로 저장
+    hs.resolve();
+  }
+  _onLine(line) {
+    this.lastLine = line;
+    if (line.startsWith('FF')) { this._onInfo(line); return; }
+    if (line.length !== 53 || line[0] !== '1') return;            // '2'로 시작하는 확장 패킷 등은 무시
+    if (!this.connected) return;                                  // 핸드셰이크 전에는 무시
+    const s = HamsterS.parseSensor(line);
+    this.sensor = s; this.lastPacketAt = s.t;
+    this._ppsN++; if (s.t - this._ppsT >= 1000) { this.pps = this._ppsN * 1000 / (s.t - this._ppsT); this._ppsN = 0; this._ppsT = s.t; }
+    if (this._tapPrev !== null && s.tapCount !== this._tapPrev) { try { this.onTap && this.onTap(this, s); } catch (e) { console.error(e); } }
+    this._tapPrev = s.tapCount;
+    try { this.onSensor && this.onSensor(s, this); } catch (e) { console.error(e); }
+    // 마스터 방식: 받을 때마다 하나 보내기. 연결 직후 첫 패킷은 반드시 '모두 꺼짐'
+    if (!this._firstSent) { this._firstSent = true; this._write(this.offPacket()); }
+    else this._write(this.controlPacket());
+  }
+  async _readLoop() {
+    const dec = new TextDecoder(); let buf = '';
+    this.reader = this.port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        if (!value || !value.length) continue;
+        buf += dec.decode(value, { stream: true });
+        let k;
+        while ((k = buf.indexOf('\r')) >= 0) {
+          const line = buf.slice(0, k).replace(/\n/g, '').trim(); buf = buf.slice(k + 1);
+          if (line) this._onLine(line);
+        }
+        if (buf.length > 4096) buf = '';
+      }
+    } catch (e) { if (this.connected) console.warn('읽기 오류', e); }
+    finally { try { this.reader.releaseLock(); } catch (e) { } this.reader = null; if (this.connected) this._lost(); }
+  }
+  _write(str) {
+    if (!this.writer) return Promise.resolve();
+    if (this._writing) { this._pending = str; return this._chain; }   // 보내는 중이면 가장 최근 것만 대기
+    this._writing = true;
+    this._chain = this.writer.write(ENC.encode(str)).catch(e => console.warn('쓰기 오류', e)).finally(() => {
+      this._writing = false;
+      if (this._pending) { const p = this._pending; this._pending = null; this._write(p); }
+    });
+    return this._chain;
+  }
+  _checkAlive() { if (this.connected && performance.now() - this.lastPacketAt > 3000) this._lost(); }
+  async _lost() {
+    if (!this.connected) return;
+    this.connected = false; clearInterval(this._watch); this._watch = null;
+    this._emit('lost');
+    await this._close();
+  }
+  async _close() {
+    try { if (this.reader) await this.reader.cancel(); } catch (e) { }
+    try { await this._readDone; } catch (e) { }
+    if (this.writer) { try { await Promise.race([this.writer.abort(), sleep(300)]); } catch (e) { } try { this.writer.releaseLock(); } catch (e) { } }
+    this.writer = null; this._writing = false; this._pending = null;
+    try { if (this.port) await this.port.close(); } catch (e) { }
+    this.port = null;
+  }
+}
+
+/* =====================================================================
+   1-1. MockHamster — 실제 로봇 없이 시험하는 가짜 동글 (?mock=1)
+        SerialPort처럼 open/close/readable/writable 을 흉내 내고,
+        20ms마다 진짜와 같은 53자 센서 패킷을 만든다.
+        조작: 마우스 = 기울기 · 방향키 = 1P 휘두르기 · WASD = 2P 휘두르기 · T/Y = 톡
+   ===================================================================== */
+class MockHamster {
+  static list = [];
+  constructor(id) {
+    this.id = id; this.scale = 15600;           // 일부러 16384가 아닌 값 → 보정이 필요함을 확인
+    this.roll = 0; this.pitch = 0; this.motion = null; this.tapCount = 0;
+    this.address = id === 0 ? 'A1B2C3D4E5F6' : 'F6E5D4C3B2A1';
+    this.led = [0, 0, 0]; this.buzzer = 0; this.note = 0; this.lastPacket = '';
+    MockHamster.list[id] = this;
+  }
+  getInfo() { return { usbVendorId: 0x1A86, usbProductId: 0x7523 }; }
+  async open(opts) {
+    this.opts = opts;
+    this.readable = new ReadableStream({ start: c => { this._ctl = c; }, cancel: () => clearInterval(this._timer) });
+    this.writable = new WritableStream({ write: chunk => this._onWrite(new TextDecoder().decode(chunk)) });
+    this._timer = setInterval(() => this._push(this._packet()), 20);
+  }
+  async close() { clearInterval(this._timer); }
+  swing(dir) { this.motion = { dir, t0: performance.now() }; }
+  tap() { this.tapCount = (this.tapCount + 1) & 3; }
+  _push(s) { try { this._ctl.enqueue(ENC.encode(s + '\r')); } catch (e) { clearInterval(this._timer); } }
+  _onWrite(s) {
+    for (const line of s.split('\r')) {
+      if (!line) continue;
+      if (line === 'FF') { setTimeout(() => this._push('FF,00,0E,01,' + this.address), 30); continue; }
+      if (line.startsWith('10') && line.length === 53) {
+        this.lastPacket = line;
+        this.led = [parseInt(line.slice(6, 8), 16), parseInt(line.slice(8, 10), 16), parseInt(line.slice(10, 12), 16)];
+        const snd = line.slice(36, 40);
+        if (snd.startsWith('01')) { this.note = parseInt(snd.slice(2), 16); this.buzzer = 0; }
+        else { this.note = 0; this.buzzer = (parseInt(snd, 16) - 512) / 10; }
+      }
+    }
+  }
+  _packet() {
+    // 게임 좌표의 '느끼는 가속도' f(단위 g): 정지 시 위쪽(+Y) 1g, 휘두를 때 그 방향으로 크게
+    const th = this.roll, ph = this.pitch;
+    const f = [-Math.sin(th), Math.cos(th) * Math.cos(ph), Math.cos(th) * Math.sin(ph)];
+    if (this.motion) {
+      const dt = performance.now() - this.motion.t0;
+      const d = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0] }[this.motion.dir];
+      const a = dt < 60 ? 2.6 : dt < 160 ? -1.8 : 0;
+      if (dt >= 160) this.motion = null;
+      for (let i = 0; i < 3; i++) f[i] += d[i] * a;
+    }
+    // 기본 축 매핑(좌우=+Y, 위아래=−X, 앞뒤=−Z)의 반대로 원시값 만들기
+    const n = () => (Math.random() - .5) * 240;
+    const raw = [-f[1], f[0], -f[2]].map(v => clamp(Math.round(v * this.scale + n()), -32768, 32767));
+    const h = HamsterS.toHex, h2 = HamsterS.toHex2;
+    const body = '10' + '0000' + h(4) + h(3) + '0120' + h(60) + h(58)
+      + h2(raw[0]) + h2(raw[1]) + h2(raw[2]) + '00' + '00'
+      + h((this.tapCount & 3) << 4) + h(-58 + 0x100) + '00';
+    return body + '-' + this.address;
+  }
+}
+
+/* =====================================================================
+   2. 설정
+   ===================================================================== */
+const AXIS_ROWS = [['좌우', '오른쪽이 +'], ['위아래', '위쪽이 +'], ['앞뒤', '내 쪽이 +']];
+const defaultAxes = () => [{ src: 1, inv: false }, { src: 0, inv: true }, { src: 2, inv: true }];
+const saved = LS.get('hsaber.cfg', {});
+const settings = Object.assign({ sens: 1.0, mode: 'ai', latency: 60, tapPause: true, robotBeep: true, music: 0.8, sfx: 0.7, flow: true }, saved);
+settings.players = [0, 1].map(i => Object.assign({ axes: defaultAxes(), G: null, tpl: null }, (saved.players || [])[i] || {}));
+const saveSettings = () => LS.set('hsaber.cfg', settings);
+
+/* =====================================================================
+   3. 자세 계산 + 휘두르기 감지 (가속도만 사용)
+      · 중력 = 저역통과 필터 결과 → atan2 로 기울기(roll)·앞뒤(pitch)
+      · 움직임 = 현재값 − 중력 → 크기가 감도를 넘으면 스윙
+      · 처음 3샘플(약 60ms)의 움직임 방향으로 위/아래/왼/오 판정
+   ===================================================================== */
+class SwingDetector {
+  constructor(p) { this.p = p; this.reset(); }
+  reset() { this.grav = null; this.dyn = [0, 0, 0]; this.mag = 0; this.cap = null; this.refrUntil = 0; this.roll = 0; this.pitch = 0; this.g = [0, 0, 0]; this.last = null; }
+  get G() { return settings.players[this.p].G || 16384; }
+  map(s) { const raw = [s.ax, s.ay, s.az]; return settings.players[this.p].axes.map(a => raw[a.src] * (a.inv ? -1 : 1)); }
+  feed(s) {
+    const g = this.map(s).map(v => v / this.G); this.g = g;
+    if (!this.grav) this.grav = g.slice();
+    const d = [g[0] - this.grav[0], g[1] - this.grav[1], g[2] - this.grav[2]];
+    const mag = hyp3(d);
+    // 저역통과 필터로 중력 추정. 스윙을 잡는 동안과 반동 구간(300ms)에는 멈춘다
+    const swinging = this.cap || s.t < this.refrUntil;
+    if (!swinging) { const a = mag < 0.35 ? 0.08 : 0.04; for (let i = 0; i < 3; i++) this.grav[i] += a * (g[i] - this.grav[i]); }
+    this.dyn = d; this.mag = mag;
+    const n = norm3(this.grav);
+    this.roll = Math.atan2(-n[0], n[1]);    // + = 오른쪽으로 기울임
+    this.pitch = Math.atan2(n[2], n[1]);    // + = 검 끝이 화면 쪽으로
+    let swing = null;
+    if (this.cap) {
+      for (let i = 0; i < 3; i++) this.cap.sum[i] += d[i];
+      this.cap.n++; this.cap.peak = Math.max(this.cap.peak, mag);
+      if (this.cap.n >= 3) swing = this._finish();
+    } else if (s.t >= this.refrUntil && mag >= settings.sens) {
+      this.cap = { sum: d.slice(), n: 1, peak: mag, t: s.t };
+    }
+    if (swing) this.last = swing;
+    return swing;
+  }
+  _finish() {
+    const c = this.cap; this.cap = null; this.refrUntil = c.t + 300;   // 되돌아오는 반동은 300ms 동안 무시
+    const vec = norm3(c.sum);
+    return Object.assign({ vec, strength: c.peak, t: c.t }, classifySwing(this.p, vec));
+  }
+}
+function axisDir(v) { return Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] > 0 ? 'right' : 'left') : (v[1] > 0 ? 'up' : 'down'); }
+function classifySwing(p, vec) {
+  const tpl = settings.players[p].tpl;
+  if (settings.mode === 'ai' && tpl && DIRS.every(d => tpl[d])) {      // AI: 보정 때 배운 내 동작과 가장 비슷한 방향
+    let best = null, bs = -2;
+    for (const d of DIRS) { const c = dot3(vec, tpl[d]); if (c > bs) { bs = c; best = d; } }
+    return { dir: best, conf: bs, method: 'ai' };
+  }
+  return { dir: axisDir(vec), conf: 1, method: 'axis' };
+}
+
+/* =====================================================================
+   4. 플레이어 · 로봇 연결
+   ===================================================================== */
+const COLORS = [
+  { name: '빨강', css: '#ff4d5e', rgb: [255, 30, 50], three: 0xff3b50 },
+  { name: '파랑', css: '#3d8bff', rgb: [20, 90, 255], three: 0x3d8bff }
+];
+const P = [0, 1].map(i => ({ i, robot: null, det: new SwingDetector(i), hist: [], kb: { roll: 0, pitch: 0 } }));
+
+function makeRobot(i) {
+  return new HamsterS({
+    flowControl: settings.flow ? 'hardware' : 'none',
+    onSensor: s => onSensor(i, s),
+    onTap: () => onTap(i),
+    onStatus: st => {
+      if (st === 'lost') {
+        toast(`${i + 1}P 햄스터 연결이 끊겼어요.\n전원과 거리를 확인하고 다시 연결하세요.`, 4000);
+        if (game.running && !game.paused) pauseGame();
+        P[i].robot = null;
+      }
+      renderSlots();
+    }
+  });
+}
+async function connectPlayer(i) {
+  if (P[i].robot) { await P[i].robot.disconnect(); P[i].robot = null; renderSlots(); return; }
+  if (i === 1 && !P[0].robot) return toast('1P 햄스터를 먼저 연결하세요.');
+  const r = makeRobot(i);
+  const btn = $('#btnConn' + i); btn.disabled = true; $('#slotS' + i).textContent = '연결하는 중… (햄스터를 찾고 있어요)';
+  try {
+    await r.connect(MOCK ? new MockHamster(i) : undefined);
+    P[i].robot = r; P[i].det.reset();
+    r.setLed(COLORS[i].rgb.map(v => v * .25));
+    r.beep(660, 120);
+    toast(`${i + 1}P 햄스터 연결 완료! 🎉`);
+  } catch (e) {
+    if (e.code !== 'CANCEL') { console.error(e); alert(e.message); }
+  } finally { btn.disabled = false; renderSlots(); }
+}
+function renderSlots() {
+  for (const i of [0, 1]) {
+    const r = P[i].robot, el = $('#slotS' + i), b = $('#btnConn' + i);
+    if (r && r.connected) {
+      const s = r.sensor;
+      el.innerHTML = `<b>✅ 연결됨</b> · 배터리 <b>${s ? s.battery : '—'}</b> · 신호 <b>${s ? s.signal + ' dBm' : '—'}</b> · <span class="mono">${r.address}</span>`;
+      b.textContent = '❌ 연결 해제'; b.classList.remove('blue', 'purple'); b.classList.add('red');
+    } else {
+      el.textContent = '연결 안 됨';
+      b.textContent = i === 0 ? '🐹 햄스터 연결' : '🐹 두 번째 햄스터 연결';
+      b.classList.remove('red'); b.classList.add(i === 0 ? 'blue' : 'purple');
+    }
+  }
+  $('#btnPlayRobot').disabled = !(P[0].robot && P[0].robot.connected);
+}
+function connectedPlayers() { return [0, 1].filter(i => P[i].robot && P[i].robot.connected); }
+
+function onSensor(i, s) {
+  const pl = P[i], sw = pl.det.feed(s);
+  pl.hist.push([pl.det.g[0], pl.det.g[1], pl.det.g[2], pl.det.mag]); if (pl.hist.length > 300) pl.hist.shift();
+  if (calib.active && calib.p === i) calib.onSample(s);
+  if (sw) onRobotSwing(i, sw);
+}
+function onRobotSwing(i, sw) {
+  sabers[i] && sabers[i].kick(sw.dir);
+  if (calib.active && calib.p === i) return calib.onSwing(sw);
+  if (game.running && game.mode === 'robot') game.onSwing(i, sw.dir, sw.t, settings.latency / 1000, sw);
+}
+function onTap(i) {
+  if (!settings.tapPause || !game.running) return;
+  const d = P[i].det;
+  if (d.cap || d.mag > 0.5 || performance.now() - (d.last ? d.last.t : 0) < 700) return;   // 휘두르는 중의 충격은 무시
+  if (performance.now() - (game.lastTapAct || 0) < 900) return;
+  game.lastTapAct = performance.now();
+  game.paused ? resumeGame() : pauseGame();
+}
+if (navigator.serial) navigator.serial.addEventListener('disconnect', e => {
+  for (const pl of P) if (pl.robot && pl.robot.port === e.target) pl.robot._lost();
+});
+
+/* =====================================================================
+   5. 소리 — Web Audio 로 직접 합성 (킥·스네어·하이햇·베이스·아르페지오)
+   ===================================================================== */
+const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am F C G (MIDI)
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+class Music {
+  ensure() {
+    if (this.ctx) return;
+    const C = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.out = C.createGain(); this.out.connect(C.destination);
+    this.mus = C.createGain(); this.mus.connect(this.out);
+    this.fx = C.createGain(); this.fx.connect(this.out);
+    const len = C.sampleRate; this.noise = C.createBuffer(1, len, C.sampleRate);
+    const d = this.noise.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.setVol();
+  }
+  setVol() { if (!this.ctx) return; this.mus.gain.value = settings.music * 0.9; this.fx.gain.value = settings.sfx; }
+  start(bpm, bars) {
+    this.ensure(); this.ctx.resume(); this.setVol();
+    this.spb = 60 / bpm; this.bars = bars; this.total = bars * 16; this.step = 0;
+    this.t0 = this.ctx.currentTime + 0.4; this.playing = true;
+    clearInterval(this.timer); this.timer = setInterval(() => this._sched(), 25);
+  }
+  stop() { clearInterval(this.timer); this.playing = false; }
+  time() { return this.ctx && this.t0 != null ? this.ctx.currentTime - this.t0 : -99; }
+  length() { return this.total * this.spb / 4; }
+  pause() { this.ctx && this.ctx.suspend(); }
+  resume() { this.ctx && this.ctx.resume(); }
+  _sched() {
+    const ahead = this.ctx.currentTime + 0.15;
+    while (this.step < this.total) {
+      const when = this.t0 + this.step * this.spb / 4;
+      if (when > ahead) break;
+      this._play(this.step, when); this.step++;
+    }
+  }
+  _play(i, w) {
+    const bar = Math.floor(i / 16), s = i % 16, ch = CHORDS[bar % 4];
+    if (bar < 2) {                                   // 카운트인 2마디
+      if (s % 4 === 0) this.click(w, s === 0 ? 1 : .6);
+      if (bar === 1 && s % 2 === 0) this.hat(w, .25);
+      return;
+    }
+    const last = bar === this.bars - 1;
+    if (last) { if (s === 0) { this.kick(w); this.crash(w); this.bass(w, mtof(ch[0] - 24), this.spb * 2); } return; }
+    if (s % 4 === 0) this.kick(w);
+    if (s === 4 || s === 12) this.snare(w);
+    if (s % 2 === 0) this.hat(w, s % 4 === 2 ? .5 : .32);
+    if (s % 8 === 6 && bar % 2) this.hat(w, .35, true);
+    if (s % 2 === 0) this.bass(w, mtof(ch[0] - 24 + (s % 8 === 4 ? 12 : 0)), this.spb * .45);
+    if (bar >= 6 && s % 2 === 1) this.arp(w, mtof(ch[((s - 1) / 2) % 3] + 12 + (s >= 8 ? 12 : 0)), this.spb * .4);
+    if (s === 0 && bar % 8 === 2) this.crash(w);
+  }
+  _env(g, w, peak, dur) { g.gain.setValueAtTime(0.0001, w); g.gain.exponentialRampToValueAtTime(peak, w + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, w + dur); }
+  kick(w) { const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(150, w); o.frequency.exponentialRampToValueAtTime(42, w + .16); this._env(g, w, .95, .32); o.connect(g).connect(this.mus); o.start(w); o.stop(w + .35); }
+  _noise(w, dur, type, freq, peak, dest = this.mus) { const C = this.ctx, n = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
+    n.buffer = this.noise; f.type = type; f.frequency.value = freq; this._env(g, w, peak, dur); n.connect(f).connect(g).connect(dest); n.start(w, Math.random() * .5); n.stop(w + dur + .02); }
+  snare(w) { this._noise(w, .18, 'bandpass', 1800, .55); const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.type = 'triangle';
+    o.frequency.setValueAtTime(220, w); o.frequency.exponentialRampToValueAtTime(140, w + .08); this._env(g, w, .3, .1); o.connect(g).connect(this.mus); o.start(w); o.stop(w + .12); }
+  hat(w, v, open) { this._noise(w, open ? .22 : .045, 'highpass', 7500, v * .45); }
+  crash(w) { this._noise(w, 1.1, 'highpass', 5000, .28); }
+  click(w, v) { const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.frequency.value = v > .9 ? 1760 : 1320; this._env(g, w, .3 * v, .06); o.connect(g).connect(this.mus); o.start(w); o.stop(w + .08); }
+  bass(w, f, dur) { const C = this.ctx, o = C.createOscillator(), lp = C.createBiquadFilter(), g = C.createGain(); o.type = 'sawtooth'; o.frequency.value = f;
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, w); lp.frequency.exponentialRampToValueAtTime(220, w + dur); this._env(g, w, .42, dur); o.connect(lp).connect(g).connect(this.mus); o.start(w); o.stop(w + dur + .02); }
+  arp(w, f, dur) { const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.type = 'square'; o.frequency.value = f; this._env(g, w, .07, dur); o.connect(g).connect(this.mus); o.start(w); o.stop(w + dur + .02); }
+  // 효과음
+  sfxHit(perfect) { this.ensure(); const w = this.ctx.currentTime; this._noise(w, .09, 'highpass', 3000, perfect ? .6 : .4, this.fx);
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(perfect ? 1400 : 1000, w); o.frequency.exponentialRampToValueAtTime(perfect ? 2400 : 1500, w + .08); this._env(g, w, .25, .12); o.connect(g).connect(this.fx); o.start(w); o.stop(w + .14); }
+  sfxMiss() { this.ensure(); const w = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(180, w); o.frequency.exponentialRampToValueAtTime(70, w + .2); this._env(g, w, .22, .22); o.connect(g).connect(this.fx); o.start(w); o.stop(w + .25); }
+  sfxUi() { this.ensure(); this.ctx.resume(); const w = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = 880; this._env(g, w, .12, .08); o.connect(g).connect(this.fx); o.start(w); o.stop(w + .1); }
+}
+const music = new Music();
+
+/* =====================================================================
+   6. 3D 장면 (Three.js)
+   ===================================================================== */
+const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b1a);
+scene.fog = new THREE.Fog(0x070b1a, 14, 75);
+const camera = new THREE.PerspectiveCamera(66, 1, 0.05, 200);
+camera.position.set(0, 1.55, 3.3); camera.lookAt(0, 1.35, -20);
+scene.add(new THREE.HemisphereLight(0x9aa8ff, 0x10132a, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(2, 6, 5); scene.add(sun);
+
+const Z_HIT = 1.0;          // 타격 지점
+// 바닥과 레일
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 220), new THREE.MeshStandardMaterial({ color: 0x0b1230, roughness: .95 }));
+floor.rotation.x = -Math.PI / 2; floor.position.z = -100; scene.add(floor);
+for (const x of [-2.2, 2.2]) {
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(.06, .04, 220), new THREE.MeshBasicMaterial({ color: 0x37e2ff }));
+  rail.position.set(x, .02, -100); scene.add(rail);
+}
+const lane = new THREE.Mesh(new THREE.BoxGeometry(.03, .01, 220), new THREE.MeshBasicMaterial({ color: 0x2a3d8f }));
+lane.position.set(0, .015, -100); scene.add(lane);
+// 앞으로 다가오는 사각 터널 프레임
+const frames = [];
+const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(4.6, 3.4, .01));
+for (let i = 0; i < 16; i++) {
+  const f = new THREE.LineSegments(frameGeo, new THREE.LineBasicMaterial({ color: i % 2 ? 0x6a4bff : 0x2f6bff, transparent: true, opacity: .55 }));
+  f.position.set(0, 1.7, -i * 6); scene.add(f); frames.push(f);
+}
+// 별
+{
+  const g = new THREE.BufferGeometry(), n = 500, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = (Math.random() - .5) * 120; a[i * 3 + 1] = Math.random() * 40 + 4; a[i * 3 + 2] = -Math.random() * 120 - 20; }
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xaab8ff, size: .18, fog: false })));
+}
+// 타격 구간 표시
+const hitFrame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.8, 1.5)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22 }));
+hitFrame.position.set(0, 1.42, Z_HIT); scene.add(hitFrame);
+
+// --- 블록 재료 (방향 화살표 텍스처) ---
+const BLOCK = .5;
+const boxGeo = new THREE.BoxGeometry(BLOCK, BLOCK, BLOCK);
+const halfGeoH = new THREE.BoxGeometry(BLOCK, BLOCK / 2, BLOCK);   // 위·아래 반쪽
+const halfGeoV = new THREE.BoxGeometry(BLOCK / 2, BLOCK, BLOCK);   // 왼·오른 반쪽
+const matCache = {};
+function faceTex(dir, css) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256); grd.addColorStop(0, css); grd.addColorStop(1, '#1a1030');
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  g.lineWidth = 14; g.strokeStyle = 'rgba(255,255,255,.55)'; g.strokeRect(10, 10, 236, 236);
+  g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(255,255,255,.8)'; g.shadowBlur = 18;
+  if (dir === 'any') { g.beginPath(); g.arc(128, 128, 46, 0, Math.PI * 2); g.fill(); }
+  else {
+    g.translate(128, 128); g.rotate({ up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[dir]);
+    g.beginPath(); g.moveTo(0, -78); g.lineTo(70, 6); g.lineTo(30, 6); g.lineTo(30, 70); g.lineTo(-30, 70); g.lineTo(-30, 6); g.lineTo(-70, 6); g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function blockMats(p, dir) {
+  const k = p + dir; if (matCache[k]) return matCache[k];
+  const col = COLORS[p];
+  const side = new THREE.MeshStandardMaterial({ color: col.three, emissive: col.three, emissiveIntensity: .25, roughness: .35, metalness: .15 });
+  const tex = faceTex(dir, col.css);
+  const front = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .55, roughness: .4 });
+  return (matCache[k] = { arr: [side, side, side, side, front, side], side });
+}
+
+// --- 세이버 ---
+function makeSaber(p) {
+  const col = COLORS[p].three, g = new THREE.Group();
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.04, .045, .3, 14), new THREE.MeshStandardMaterial({ color: 0x2a3045, metalness: .7, roughness: .3 }));
+  handle.position.y = .15;
+  const guard = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .03, 18), new THREE.MeshStandardMaterial({ color: 0xc9d3ff, metalness: .9, roughness: .2 }));
+  guard.position.y = .31;
+  const blade = new THREE.Mesh(new THREE.CylinderGeometry(.022, .026, 1.2, 14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  blade.position.y = .92;
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1.24, 16), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.position.y = .92;
+  g.add(handle, guard, blade, glow);
+  const o = { g, p, kx: 0, kz: 0, base: new THREE.Vector3(0, .5, 2.15),
+    kick(dir) { if (dir === 'left') this.kz += 1.1; if (dir === 'right') this.kz -= 1.1; if (dir === 'up') this.kx -= .9; if (dir === 'down') this.kx += .9; },
+    update(roll, pitch, dt) {
+      const k = Math.exp(-dt * 9); this.kx *= k; this.kz *= k;
+      g.position.copy(this.base);
+      g.rotation.set(clamp(-pitch, -1.2, 1.2) + this.kx, 0, clamp(-roll, -1.4, 1.4) + this.kz);
+    } };
+  g.scale.setScalar(.62); g.visible = false; scene.add(g);
+  return o;
+}
+const sabers = [makeSaber(0), makeSaber(1)];
+
+// --- 효과 (반쪽 블록, 불꽃, 베기 궤적) ---
+const effects = [];
+function burst(pos, color) {
+  const n = 40, g = new THREE.BufferGeometry(), a = new Float32Array(n * 3), v = [];
+  for (let i = 0; i < n; i++) { a.set([pos.x, pos.y, pos.z], i * 3); const d = new THREE.Vector3(Math.random() - .5, Math.random() - .3, Math.random() - .5).normalize().multiplyScalar(2 + Math.random() * 3); v.push(d); }
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+  const m = new THREE.PointsMaterial({ color, size: .07, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pts = new THREE.Points(g, m); scene.add(pts);
+  effects.push({ life: .7, t: 0, upd(dt) { const arr = g.attributes.position.array; for (let i = 0; i < n; i++) { v[i].y -= 6 * dt; arr[i * 3] += v[i].x * dt; arr[i * 3 + 1] += v[i].y * dt; arr[i * 3 + 2] += v[i].z * dt; } g.attributes.position.needsUpdate = true; m.opacity = 1 - this.t / this.life; },
+    kill() { scene.remove(pts); g.dispose(); m.dispose(); } });
+}
+function splitBlock(mesh, p, dir, color) {
+  const horiz = dir === 'left' || dir === 'right' || dir === 'any';
+  const geo = horiz ? halfGeoH : halfGeoV, mat = blockMats(p, 'any').side;
+  for (const s of [-1, 1]) {
+    const h = new THREE.Mesh(geo, mat); h.position.copy(mesh.position);
+    if (horiz) h.position.y += s * BLOCK / 4; else h.position.x += s * BLOCK / 4;
+    const vel = horiz ? new THREE.Vector3((dir === 'left' ? -1.5 : 1.5), s * 2.4, 1) : new THREE.Vector3(s * 2.4, dir === 'up' ? 1.5 : -1.5, 1);
+    scene.add(h);
+    effects.push({ life: .6, t: 0, upd(dt) { h.position.addScaledVector(vel, dt); vel.y -= 5 * dt; h.rotation.x += dt * 5 * s; h.rotation.z += dt * 4 * s; const k = Math.max(.01, 1 - this.t / this.life); h.scale.setScalar(k); }, kill() { scene.remove(h); } });
+  }
+  burst(mesh.position, color);
+}
+function slash(p, dir, x) {
+  const m = new THREE.MeshBasicMaterial({ color: COLORS[p].three, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const vert = dir === 'up' || dir === 'down';
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(vert ? .07 : 1.5, vert ? 1.3 : .07), m);
+  const d = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0], any: [1, 0] }[dir];
+  mesh.position.set(x - d[0] * .5, 1.42 - d[1] * .45, Z_HIT + .1); scene.add(mesh);
+  effects.push({ life: .18, t: 0, upd(dt) { mesh.position.x += d[0] * 6 * dt; mesh.position.y += d[1] * 5 * dt; m.opacity = .9 * (1 - this.t / this.life); }, kill() { scene.remove(mesh); mesh.geometry.dispose(); m.dispose(); } });
+}
+
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+/* =====================================================================
+   7. 게임
+   ===================================================================== */
+const DIFF = {
+  easy: { name: '쉬움', bpm: 90, speed: 9.5, every: 2, rest: .12, anyP: .3, emoji: '🌱' },
+  normal: { name: '보통', bpm: 110, speed: 11.5, every: 1, rest: .22, anyP: .12, emoji: '🔥' },
+  hard: { name: '어려움', bpm: 130, speed: 13.5, every: 1, rest: .08, anyP: 0, emoji: '⚡' }
+};
+const PERFECT_W = .08, GOOD_W = .17;
+function makeChart(key, players) {
+  const d = DIFF[key], spb = 60 / d.bpm, bars = Math.round(75 / (spb * 4));
+  const rnd = mulberry32({ easy: 11, normal: 22, hard: 33 }[key] + players * 100);
+  const notes = [], prev = [null, null];
+  for (let beat = 8; beat < (bars - 1) * 4; beat += d.every) {
+    if (d.every === 1 && beat % 16 === 15) continue;      // 4마디마다 숨 돌리기
+    if (rnd() < d.rest) continue;
+    let who;
+    if (players === 1) who = [0];
+    else who = (key !== 'easy' && rnd() < .18) ? [0, 1] : [Math.floor(beat / d.every) % 2];
+    for (const p of who) {
+      let dir;
+      if (rnd() < d.anyP) dir = 'any';
+      else if (prev[p] && prev[p] !== 'any' && rnd() < .45) dir = OPP[prev[p]];
+      else dir = DIRS[Math.floor(rnd() * 4)];
+      prev[p] = dir;
+      notes.push({ t: beat * spb, p, dir, r: rnd() });
+    }
+  }
+  return { notes, bars, bpm: d.bpm, speed: d.speed };
+}
+const newStats = () => ({ score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0, wrong: 0 });
+const game = {
+  running: false, paused: false, mode: 'keyboard', players: 1, diff: LS.get('hsaber.diff', 'normal'),
+  blocks: [], next: 0, chart: null, stats: [newStats(), newStats()], lastTapAct: 0,
+
+  start() {
+    this.chart = makeChart(this.diff, this.players);
+    this.blocks.forEach(b => b.mesh && scene.remove(b.mesh)); this.blocks = []; this.next = 0;
+    this.stats = [newStats(), newStats()]; this.running = true; this.paused = false; this.ended = false;
+    music.start(this.chart.bpm, this.chart.bars);
+    show(null); $('#hud').hidden = false; $('#hudP1').hidden = this.players < 2;
+    $('#hudTitle').textContent = `${DIFF[this.diff].emoji} ${DIFF[this.diff].name} · ${this.chart.bpm} BPM · ${this.mode === 'robot' ? '🐹 햄스터 모드' : '⌨️ 키보드 연습'}`;
+    for (const i of [0, 1]) sabers[i].g.visible = i < this.players;
+    for (const i of [0, 1]) { const r = P[i].robot; if (r && i < this.players) r.setLed(COLORS[i].rgb); }
+    this.hud();
+  },
+  frame(dt) {
+    const t = music.time(), ch = this.chart;
+    // 블록 생성
+    while (this.next < ch.notes.length && ch.notes[this.next].t - t < 70 / ch.speed) {
+      const n = ch.notes[this.next++], mesh = new THREE.Mesh(boxGeo, blockMats(n.p, n.dir).arr);
+      const baseX = this.players === 1 ? 0 : (n.p === 0 ? -.62 : .62), dx = .34, lo = 1.12, hi = 1.72;
+      const pos = { up: [baseX + (n.r < .5 ? -dx : dx), hi], down: [baseX + (n.r < .5 ? -dx : dx), lo], left: [baseX - dx, n.r < .5 ? lo : hi], right: [baseX + dx, n.r < .5 ? lo : hi], any: [baseX, 1.42] }[n.dir];
+      mesh.position.set(pos[0], pos[1], -70); scene.add(mesh);
+      this.blocks.push(Object.assign({ mesh, done: false }, n));
+    }
+    // 이동·놓침
+    for (const b of this.blocks) {
+      b.mesh.position.z = Z_HIT - (b.t - t) * ch.speed;
+      if (!b.done && t > b.t + GOOD_W) this.judge(b, 'miss');
+      if (b.done && !b.cut) {                       // 놓친 블록은 가라앉으며 작아진다 (화면을 가리지 않게)
+        b.fade = (b.fade || 0) + dt;
+        b.mesh.scale.setScalar(Math.max(.01, 1 - b.fade * 2.6));
+        b.mesh.position.y -= dt * 2.2;
+      }
+    }
+    this.blocks = this.blocks.filter(b => { if (b.mesh.position.z > 3 || b.cut || (b.fade || 0) > .38) { scene.remove(b.mesh); return false; } return true; });
+    // 메시지·진행
+    const L = music.length();
+    $('#hudProg').style.width = clamp(t / L * 100, 0, 100) + '%';
+    const firstT = ch.notes.length ? ch.notes[0].t : 0, spb = 60 / ch.bpm;
+    $('#hudMsg').textContent = t < 0 ? '' : t < firstT - spb * 4 ? '준비!' : t < firstT ? ['', '1', '2', '3'][Math.ceil((firstT - t) / spb)] || '' : '';
+    if (t > L + .6 && !this.ended) this.finish();
+  },
+  onSwing(p, dir, tPerf, offset = 0, info) {
+    if (!this.running || this.paused || p >= this.players) return;
+    const ts = music.time() - (performance.now() - tPerf) / 1000 - offset;
+    if (info) { const el = $(`#hudP${p} .hud-ai`); el.textContent = `${info.method === 'ai' ? '🤖 AI 판정' : '📐 축 판정'}: ${ARROW[dir]} ${DIR_KO[dir]}${info.method === 'ai' ? ` (${Math.round(clamp(info.conf, 0, 1) * 100)}%)` : ''}`; }
+    slash(p, dir, this.players === 1 ? 0 : (p === 0 ? -.62 : .62));
+    let best = null, bd = 9;
+    for (const b of this.blocks) { if (b.done || b.p !== p) continue; const d = Math.abs(b.t - ts); if (d < bd) { bd = d; best = b; } }
+    if (!best || bd > GOOD_W) return;              // 근처에 블록이 없으면 헛스윙 (감점 없음)
+    if (best.dir !== 'any' && best.dir !== dir) return this.judge(best, 'wrong', dir);
+    this.judge(best, bd <= PERFECT_W ? 'perfect' : 'good', dir);
+  },
+  judge(b, kind, dir) {
+    b.done = true; const st = this.stats[b.p], r = P[b.p].robot && this.mode === 'robot' ? P[b.p].robot : null;
+    const screen = b.mesh.position.clone().project(camera);
+    const x = (screen.x * .5 + .5) * innerWidth, y = (-screen.y * .5 + .5) * innerHeight;
+    if (kind === 'perfect' || kind === 'good') {
+      const mult = 1 + Math.min(3, Math.floor(st.combo / 8));
+      st.score += (kind === 'perfect' ? 100 : 60) * mult; st.combo++; st.maxCombo = Math.max(st.maxCombo, st.combo); st[kind]++;
+      b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three);
+      music.sfxHit(kind === 'perfect');
+      popup(kind === 'perfect' ? '완벽!' : '좋아!', kind === 'perfect' ? 'pf' : 'gd', x, y);
+      if (r && settings.robotBeep) r.beep(880, 80);
+      if (r) { r.setLed([255, 255, 255]); setTimeout(() => game.running && r.setLed(COLORS[b.p].rgb), 90); }
+    } else {
+      st.combo = 0; st[kind === 'wrong' ? 'wrong' : 'miss']++;
+      popup(kind === 'wrong' ? `방향 틀림 (${ARROW[b.dir]})` : '놓침', kind === 'wrong' ? 'wr' : 'ms', x, y);
+      music.sfxMiss();
+      if (r && settings.robotBeep) r.beep(220, 150);
+      b.mesh.material = blockMats(b.p, b.dir).arr.map(m => { const c = m.clone(); c.transparent = true; c.opacity = .35; return c; });
+    }
+    this.hud();
+  },
+  hud() {
+    for (const i of [0, 1]) {
+      const s = this.stats[i], mult = 1 + Math.min(3, Math.floor(s.combo / 8));
+      $(`#hudP${i} .hud-score`).textContent = s.score.toLocaleString();
+      $(`#hudP${i} .hud-sub`).textContent = `콤보 ${s.combo} · ×${mult}`;
+    }
+    const c = this.players === 1 ? this.stats[0].combo : Math.max(this.stats[0].combo, this.stats[1].combo);
+    $('#hudCombo').innerHTML = c >= 3 ? `${c}<small>콤보!</small>` : '';
+  },
+  finish() {
+    this.ended = true; this.running = false; music.stop();
+    for (const i of [0, 1]) { const r = P[i].robot; if (r) { r.setLed(COLORS[i].rgb.map(v => v * .25)); } }
+    setTimeout(() => { $('#hud').hidden = true; showResult(); }, 700);
+  },
+  quit() {
+    this.running = false; this.paused = false; music.stop(); music.resume();
+    this.blocks.forEach(b => scene.remove(b.mesh)); this.blocks = []; $('#hud').hidden = true;
+    for (const i of [0, 1]) { const r = P[i].robot; if (r) r.setLed(COLORS[i].rgb.map(v => v * .25)); }
+  }
+};
+function popup(text, cls, x, y) {
+  const d = document.createElement('div'); d.className = 'judge ' + cls; d.textContent = text;
+  d.style.left = x + 'px'; d.style.top = y + 'px'; $('#judgeLayer').appendChild(d); setTimeout(() => d.remove(), 800);
+}
+function pauseGame() { if (!game.running || game.paused) return; game.paused = true; music.pause(); show('scPause'); }
+function resumeGame() { if (!game.paused) return; game.paused = false; music.resume(); show(null); }
+function accuracy(s) { const n = s.perfect + s.good + s.miss + s.wrong; return n ? (s.perfect + s.good * .6) / n * 100 : 0; }
+function gradeOf(a) { return a >= 90 ? 'S' : a >= 80 ? 'A' : a >= 65 ? 'B' : 'C'; }
+const GRADE_COLOR = { S: '#ffd04a', A: '#3ddc97', B: '#5b8cff', C: '#b3bddc' };
+function showResult() {
+  const best = LS.get('hsaber.best', {}), key = `${game.mode}-${game.players}p-${game.diff}`;
+  let html = '';
+  for (let i = 0; i < game.players; i++) {
+    const s = game.stats[i], acc = accuracy(s), g = gradeOf(acc), bk = key + (game.players > 1 ? `-${i}` : '');
+    const isBest = s.score > (best[bk] || 0); if (isBest) best[bk] = s.score;
+    html += `<div class="box" style="margin-bottom:14px">
+      ${game.players > 1 ? `<h3>${i === 0 ? '🔴 1P 빨강' : '🔵 2P 파랑'}</h3>` : ''}
+      <div style="display:flex;align-items:center;justify-content:center;gap:30px">
+        <div class="grade" style="color:${GRADE_COLOR[g]}">${g}</div>
+        <div style="text-align:left"><div style="font-size:22px" class="muted">점수</div><div style="font-size:56px;font-weight:900">${s.score.toLocaleString()}</div>
+        <div class="muted" style="font-size:19px">최고 기록 ${(best[bk] || 0).toLocaleString()}점</div>${isBest && s.score > 0 ? '<div class="newbest">🎉 새 최고 기록!</div>' : ''}</div>
+      </div>
+      <div class="res-grid">
+        <div><b>${acc.toFixed(1)}%</b><span>정확도</span></div><div><b>${s.maxCombo}</b><span>최대 콤보</span></div>
+        <div><b style="color:var(--gold)">${s.perfect}</b><span>완벽</span></div><div><b style="color:#7ef0b9">${s.good}</b><span>좋아</span></div>
+        <div><b style="color:#ff7a88">${s.miss}</b><span>놓침</span></div><div><b style="color:#ffa66b">${s.wrong}</b><span>방향 틀림</span></div>
+        <div><b>${DIFF[game.diff].name}</b><span>난이도</span></div><div><b>${game.mode === 'robot' ? '🐹' : '⌨️'}</b><span>${game.mode === 'robot' ? '햄스터' : '키보드'}</span></div>
+      </div></div>`;
+  }
+  LS.set('hsaber.best', best);
+  $('#resTitle').textContent = game.players > 1 ? '🏁 결과 — 2인 대결' : '🏁 결과';
+  $('#resBody').innerHTML = html;
+  show('scResult');
+}
+
+/* =====================================================================
+   8. 보정 (1g 크기 → AI 동작 학습)
+   ===================================================================== */
+const calib = {
+  active: false, p: 0, step: 'still', queue: [], samples: [], t0: 0, idx: 0, tpl: {},
+  begin(players) { this.queue = players.slice(); this.nextPlayer(); },
+  nextPlayer() {
+    if (!this.queue.length) { this.active = false; openReady('robot'); return; }
+    this.p = this.queue.shift(); this.active = true; this.still();
+    $('#calTitle').textContent = `🎯 보정 — ${this.p === 0 ? '🔴 1P 빨강' : '🔵 2P 파랑'} 세이버`;
+    show('scCalib');
+  },
+  still() { this.notes = {}; this.step = 'still'; this.samples = []; this.t0 = performance.now(); this.render('햄스터를 세이버처럼 세워 들고 2초 동안 가만히 있으세요.'); },
+  onSample(s) {
+    if (this.step !== 'still') return;
+    const m = hyp3(P[this.p].det.map(s)); this.samples.push(m);
+    if (this.samples.length >= 8) {
+      const arr = this.samples, mean = arr.reduce((a, b) => a + b, 0) / arr.length, mn = Math.min(...arr), mx = Math.max(...arr);
+      if (mean < 2000) { this.samples = []; this.t0 = performance.now(); return this.render('센서값이 너무 작아요. 연결 상태를 확인하세요.'); }
+      if ((mx - mn) / mean > .1) { this.samples = []; this.t0 = performance.now(); return this.render('😮 움직였어요! 다시 2초 동안 가만히 있어 주세요.'); }
+      if (performance.now() - this.t0 >= 2000 && arr.length >= 40) {
+        settings.players[this.p].G = Math.round(mean); saveSettings(); P[this.p].det.reset();
+        this.step = 'swing'; this.idx = 0; this.tpl = {};
+        this.render(`✅ 보정 완료! 1g 기준값 = 원시값 ${Math.round(mean)}. 이제 화살표 방향으로 한 번씩 휘둘러 보세요!`);
+      }
+    }
+  },
+  onSwing(sw) {
+    if (this.step === 'swing') {
+      const want = DIRS[this.idx]; this.tpl[want] = sw.vec;
+      const ax = axisDir(sw.vec), note = ax === want ? '✓ 축 판정도 일치' : `축 판정은 ${ARROW[ax]}`;
+      this.notes = this.notes || {}; this.notes[want] = note;
+      this.idx++;
+      if (this.idx >= 4) {
+        settings.players[this.p].tpl = this.tpl; settings.mode = 'ai'; saveSettings();
+        this.step = 'test';
+        this.render('🤖 AI가 내 휘두르기 동작 4가지를 배웠어요! 자유롭게 휘둘러 보며 AI가 맞히는지 확인하세요.');
+      } else this.render(`좋아요! 다음은 ${ARROW[DIRS[this.idx]]} ${DIR_TO[DIRS[this.idx]]} 휘두르세요.`);
+      this.flash(want, note);
+    } else if (this.step === 'test') {
+      this.flash(sw.dir, sw.method === 'ai' ? `AI ${Math.round(clamp(sw.conf, 0, 1) * 100)}%` : '축 판정');
+      this.render(`AI 판정: ${ARROW[sw.dir]} ${DIR_KO[sw.dir]} — 맞았나요? 틀리면 [처음부터 다시]로 다시 가르쳐 주세요.`);
+    }
+  },
+  skip() {
+    if (this.step === 'still') {
+      if (!settings.players[this.p].G) settings.players[this.p].G = 16384;
+      saveSettings(); this.step = 'swing'; this.idx = 0; this.tpl = {}; this.render('저장된 값을 사용해요. 화살표 방향으로 한 번씩 휘둘러 보세요!');
+    } else if (this.step === 'swing') {
+      this.step = 'test';
+      this.render(settings.players[this.p].tpl ? '이전에 배운 동작을 그대로 사용해요. 자유롭게 휘둘러 보세요.' : '학습 없이 축 방향으로 판정해요. 자유롭게 휘둘러 보세요.');
+    } else this.nextPlayer();
+  },
+  render(msg) {
+    const st = { still: '1단계 · 가만히 들고 있기', swing: '2단계 · 네 방향으로 휘두르기 (AI 학습)', test: '3단계 · 시험해 보기' }[this.step];
+    $('#calStep').textContent = st; if (msg != null) $('#calMsg').textContent = msg;
+    $('#calNext').disabled = this.step !== 'test';
+    $('#calNext').textContent = this.queue.length ? '다음 사람 ▶' : '게임 준비 ▶';
+    $('#calDirs').innerHTML = DIRS.map((d, k) => {
+      const cls = this.step === 'swing' ? (k < this.idx ? 'done' : k === this.idx ? 'now' : '') : (this.step === 'test' ? 'done' : '');
+      return `<div class="dir ${cls}" data-d="${d}"><div class="ar">${ARROW[d]}</div><div class="nm">${DIR_KO[d]}</div><div class="st">${this.step === 'swing' && this.notes && this.notes[d] ? this.notes[d] : ''}</div></div>`;
+    }).join('');
+  },
+  flash(d, note) {
+    const el = $(`#calDirs .dir[data-d="${d}"]`); if (!el) return;
+    el.querySelector('.st').textContent = note; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 350);
+  },
+  tick() {
+    if (!this.active) return;
+    const d = P[this.p].det;
+    if (this.step === 'still') $('#calBar').style.width = clamp((performance.now() - this.t0) / 2000 * 100, 0, 100) + '%';
+    else $('#calBar').style.width = this.step === 'swing' ? (this.idx / 4 * 100) + '%' : '100%';
+    $('#calMeter').style.width = clamp(d.mag / 3 * 100, 0, 100) + '%';
+    $('#calThr').style.left = clamp(settings.sens / 3 * 100, 0, 100) + '%';
+    $('#calMagV').textContent = d.mag.toFixed(2) + ' g';
+  }
+};
+
+/* =====================================================================
+   9. 화면 전환 · 버튼
+   ===================================================================== */
+let curScreen = 'scStart';
+function show(id) {
+  $$('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+  curScreen = id;
+  if (id !== 'scCalib' && calib.active && id !== null) calib.active = false;
+  if (id === 'scStart') renderSlots();
+  if (id === 'scCheck') buildCheck();
+  if (id === 'scSettings') loadSettingsUI();
+  if (id === 'scReady') renderReady();
+}
+$$('[data-go]').forEach(b => b.addEventListener('click', () => { music.sfxUi(); show(b.dataset.go); }));
+$('#btnConn0').addEventListener('click', () => connectPlayer(0));
+$('#btnConn1').addEventListener('click', () => connectPlayer(1));
+$('#btnPlayRobot').addEventListener('click', () => { music.sfxUi(); calib.begin(connectedPlayers()); });
+$('#btnKeyboard').addEventListener('click', () => { music.sfxUi(); openReady('keyboard'); });
+$('#btnSettings').addEventListener('click', () => { music.sfxUi(); show('scSettings'); });
+$('#btnCheck').addEventListener('click', () => { music.sfxUi(); show('scCheck'); });
+$('#btnRecal').addEventListener('click', () => { if (game.mode === 'robot') calib.begin(connectedPlayers()); else toast('키보드 연습에는 보정이 필요 없어요.'); });
+$('#btnGo').addEventListener('click', () => { music.sfxUi(); game.start(); });
+$('#btnAgain').addEventListener('click', () => game.start());
+$('#btnHome').addEventListener('click', () => show('scStart'));
+$('#btnPause').addEventListener('click', () => pauseGame());
+$('#btnResume').addEventListener('click', () => resumeGame());
+$('#btnQuit').addEventListener('click', () => { game.quit(); show('scStart'); });
+$('#calRedo').addEventListener('click', () => calib.still());
+$('#calSkip').addEventListener('click', () => calib.skip());
+$('#calNext').addEventListener('click', () => calib.nextPlayer());
+$('#calSens').addEventListener('input', e => { settings.sens = +e.target.value; $('#calSensV').textContent = settings.sens.toFixed(2) + ' g'; saveSettings(); });
+
+function openReady(mode) {
+  game.mode = mode;
+  if (mode === 'robot') {
+    const cp = connectedPlayers();
+    if (!cp.length) { toast('햄스터가 연결되어 있지 않아요.'); return show('scStart'); }
+    game.players = cp.includes(1) ? 2 : 1;
+  } else game.players = 1;
+  show('scReady');
+}
+function renderReady() {
+  const best = LS.get('hsaber.best', {});
+  $('#readyMode').textContent = game.mode === 'robot'
+    ? `🐹 햄스터 모드 · ${game.players}인용 — 블록의 화살표 방향으로 햄스터를 휘두르세요. (● 블록은 아무 방향이나 OK)`
+    : '⌨️ 키보드 연습 — 방향키로 베고, 마우스로 세이버를 움직여요. 스페이스 = 일시정지';
+  $('#btnRecal').hidden = game.mode !== 'robot';
+  $('#diffs').innerHTML = Object.entries(DIFF).map(([k, d]) => {
+    const bk = `${game.mode}-${game.players}p-${k}` + (game.players > 1 ? '-0' : '');
+    return `<div class="diff ${game.diff === k ? 'sel' : ''}" data-k="${k}"><div class="dn">${d.emoji} ${d.name}</div><div class="db">${d.bpm} BPM · 약 75초</div><div class="dr">🏆 최고 ${(best[bk] || 0).toLocaleString()}점</div></div>`;
+  }).join('');
+  $$('#diffs .diff').forEach(el => el.addEventListener('click', () => { game.diff = el.dataset.k; LS.set('hsaber.diff', game.diff); music.sfxUi(); renderReady(); }));
+}
+
+// --- 설정 화면 ---
+function loadSettingsUI() {
+  $('#setSens').value = settings.sens; $('#setSensV').textContent = settings.sens.toFixed(2) + ' g';
+  $$('input[name=mode]').forEach(r => r.checked = r.value === settings.mode);
+  $('#setLat').value = settings.latency; $('#setLatV').textContent = settings.latency + ' ms';
+  $('#setTap').checked = settings.tapPause; $('#setBeep').checked = settings.robotBeep;
+  $('#setMusic').value = settings.music; $('#setSfx').value = settings.sfx; $('#setFlow').checked = settings.flow;
+  $('#axisGrid').innerHTML = [0, 1].map(p => `<div>
+    <b style="font-size:20px">${p === 0 ? '🔴 1P' : '🔵 2P'}</b>
+    <table class="t"><tr><th>게임 방향</th><th>센서 축</th><th>반대로</th></tr>
+    ${AXIS_ROWS.map(([nm, hint], k) => `<tr><td>${nm} <span class="muted small">(${hint})</span></td>
+      <td><select data-p="${p}" data-k="${k}" class="axSrc">${['X', 'Y', 'Z'].map((a, j) => `<option value="${j}" ${settings.players[p].axes[k].src === j ? 'selected' : ''}>센서 ${a}</option>`).join('')}</select></td>
+      <td><label class="chk"><input type="checkbox" data-p="${p}" data-k="${k}" class="axInv" ${settings.players[p].axes[k].inv ? 'checked' : ''}></label></td></tr>`).join('')}
+    </table>
+    <div class="muted small mono" id="axLive${p}" style="margin:6px 0">—</div>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:6px">
+      <button class="b3 sm gray axDef" data-p="${p}">기본값</button>
+      <button class="b3 sm red axForget" data-p="${p}">AI 학습 지우기 ${settings.players[p].tpl ? '' : '(없음)'}</button></div></div>`).join('');
+  $$('.axSrc').forEach(s => s.addEventListener('change', () => { settings.players[s.dataset.p].axes[s.dataset.k].src = +s.value; P[s.dataset.p].det.reset(); }));
+  $$('.axInv').forEach(c => c.addEventListener('change', () => { settings.players[c.dataset.p].axes[c.dataset.k].inv = c.checked; P[c.dataset.p].det.reset(); }));
+  $$('.axDef').forEach(b => b.addEventListener('click', () => { settings.players[b.dataset.p].axes = defaultAxes(); P[b.dataset.p].det.reset(); loadSettingsUI(); }));
+  $$('.axForget').forEach(b => b.addEventListener('click', () => { settings.players[b.dataset.p].tpl = null; saveSettings(); toast('학습한 동작을 지웠어요. 다음 보정에서 다시 배워요.'); loadSettingsUI(); }));
+}
+$('#setSens').addEventListener('input', e => { settings.sens = +e.target.value; $('#setSensV').textContent = settings.sens.toFixed(2) + ' g'; });
+$('#setLat').addEventListener('input', e => { settings.latency = +e.target.value; $('#setLatV').textContent = settings.latency + ' ms'; });
+$$('input[name=mode]').forEach(r => r.addEventListener('change', () => { if (r.checked) settings.mode = r.value; }));
+$('#setTap').addEventListener('change', e => settings.tapPause = e.target.checked);
+$('#setBeep').addEventListener('change', e => settings.robotBeep = e.target.checked);
+$('#setMusic').addEventListener('input', e => { settings.music = +e.target.value; music.setVol(); });
+$('#setSfx').addEventListener('input', e => { settings.sfx = +e.target.value; music.setVol(); });
+$('#setFlow').addEventListener('change', e => settings.flow = e.target.checked);
+$('#btnSetSave').addEventListener('click', () => { saveSettings(); toast('설정을 저장했어요.'); show('scStart'); });
+
+function updateAxisLive() {
+  for (const p of [0, 1]) {
+    const el = $('#axLive' + p); if (!el) continue;
+    const r = P[p].robot;
+    if (!r || !r.connected || !r.sensor) { el.textContent = '햄스터를 연결하면 여기서 바로 확인할 수 있어요.'; continue; }
+    const g = P[p].det.map(r.sensor).map(v => (v / P[p].det.G).toFixed(2));
+    el.textContent = `지금 값(g) → 좌우 ${g[0]} · 위아래 ${g[1]} · 앞뒤 ${g[2]}  (세워 들면 위아래가 약 +1)`;
+  }
+}
+// --- 로봇 점검 화면 ---
+function buildCheck() {
+  $('#chkGrid').innerHTML = [0, 1].map(i => `<div class="box">
+    <h3>${i === 0 ? '🔴 1P' : '🔵 2P'} 햄스터 <span class="muted small" id="chkSt${i}"></span></h3>
+    <table class="t" id="chkT${i}"></table>
+    <div class="row-btns" style="justify-content:flex-start;gap:10px;margin-top:12px">
+      <button class="b3 sm red" data-led="${i}" data-c="#ff0000">LED 빨강</button>
+      <button class="b3 sm blue" data-led="${i}" data-c="#0050ff">LED 파랑</button>
+      <button class="b3 sm green" data-led="${i}" data-c="#00ff40">LED 초록</button>
+      <button class="b3 sm gray" data-led="${i}" data-c="#000000">LED 끄기</button>
+    </div>
+    <div class="row-btns" style="justify-content:flex-start;gap:10px;margin-top:12px">
+      <button class="b3 sm orange" data-bz="${i}" data-hz="880">🔔 880Hz</button>
+      <button class="b3 sm orange" data-bz="${i}" data-hz="220">🔔 220Hz</button>
+      <button class="b3 sm purple" data-nt="${i}">🎵 도레미</button>
+    </div></div>`).join('');
+  const need = i => { const r = P[i].robot; if (!r || !r.connected) { toast(`${i + 1}P 햄스터가 연결되어 있지 않아요.`); return null; } return r; };
+  $$('[data-led]').forEach(b => b.addEventListener('click', () => { const r = need(+b.dataset.led); r && r.setLed(b.dataset.c); }));
+  $$('[data-bz]').forEach(b => b.addEventListener('click', () => { const r = need(+b.dataset.bz); r && r.beep(+b.dataset.hz, 300); }));
+  $$('[data-nt]').forEach(b => b.addEventListener('click', async () => { const r = need(+b.dataset.nt); if (!r) return; for (const n of [40, 42, 44, 45, 47]) { r.playNote(n, 220); await sleep(260); } }));
+}
+function updateCheck() {
+  for (const i of [0, 1]) {
+    const r = P[i].robot, t = $('#chkT' + i); if (!t) continue;
+    const s = r && r.connected ? r.sensor : null;
+    $('#chkSt' + i).textContent = r && r.connected ? `✅ 연결됨 · ${r.address}` : '— 연결 안 됨';
+    const v = (x, u = '') => s ? x + u : '—';
+    t.innerHTML = `<tr><th>항목</th><th>값</th></tr>
+      <tr><td>근접 센서 (왼/오)</td><td class="mono">${v(s && s.proxL)} / ${v(s && s.proxR)}</td></tr>
+      <tr><td>가속도 원시값 X / Y / Z</td><td class="mono">${s ? `${s.ax} / ${s.ay} / ${s.az}` : '—'}</td></tr>
+      <tr><td>가속도 크기 |a|</td><td class="mono">${s ? Math.round(Math.hypot(s.ax, s.ay, s.az)) : '—'}</td></tr>
+      <tr><td>톡 카운터 / 낙하 카운터</td><td class="mono">${s ? s.tapCount + ' / ' + s.fallCount : '—'}</td></tr>
+      <tr><td>배터리</td><td>${v(s && s.battery)}</td></tr>
+      <tr><td>신호 세기</td><td class="mono">${v(s && s.signal, ' dBm')}</td></tr>
+      <tr><td>초당 패킷 수</td><td class="mono">${r && r.connected ? r.pps.toFixed(0) : '—'}</td></tr>
+      <tr><td>마지막 받은 줄</td><td class="mono" style="font-size:14px;word-break:break-all">${r ? (r.lastLine || '—') : '—'}</td></tr>`;
+  }
+}
+
+// --- 키보드 · 마우스 ---
+addEventListener('keydown', e => {
+  if (e.key === 'F2') { e.preventDefault(); $('#dbg').hidden = !$('#dbg').hidden; return; }
+  if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
+  const arrowDir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+  const wasdDir = { w: 'up', s: 'down', a: 'left', d: 'right' }[e.key.toLowerCase()];
+  if (e.key === ' ' || e.key === 'Escape') { if (game.running) { e.preventDefault(); game.paused ? resumeGame() : pauseGame(); } return; }
+  if (e.repeat) return;
+  const kbPlaying = game.running && game.mode === 'keyboard';
+  if (MOCK && !kbPlaying) {                          // 모의 로봇: 키 = 로봇을 실제로 휘두른 것처럼 패킷 생성
+    if (arrowDir && MockHamster.list[0]) { e.preventDefault(); MockHamster.list[0].swing(arrowDir); return; }
+    if (wasdDir && MockHamster.list[1]) { MockHamster.list[1].swing(wasdDir); return; }
+    if (e.key.toLowerCase() === 't' && MockHamster.list[0]) { MockHamster.list[0].tap(); return; }
+    if (e.key.toLowerCase() === 'y' && MockHamster.list[1]) { MockHamster.list[1].tap(); return; }
+  }
+  if (arrowDir && game.running && game.mode === 'keyboard') { e.preventDefault(); sabers[0].kick(arrowDir); game.onSwing(0, arrowDir, performance.now(), 0); }
+});
+addEventListener('pointermove', e => {
+  const mx = e.clientX / innerWidth, my = e.clientY / innerHeight;
+  P[0].kb.roll = (mx - .5) * 1.6; P[0].kb.pitch = (.5 - my) * 1.0;
+  if (MOCK && MockHamster.list[0]) { MockHamster.list[0].roll = (mx - .5) * 1.6; MockHamster.list[0].pitch = (.5 - my) * 1.0; }
+});
+$('#btnDbgOpen').addEventListener('click', () => $('#dbg').hidden = false);
+$('#dbgClose').addEventListener('click', () => $('#dbg').hidden = true);
+addEventListener('beforeunload', () => { for (const pl of P) if (pl.robot) { pl.robot.allOff(); pl.robot._write(pl.robot.controlPacket()); } });
+
+// --- 디버그 패널 ---
+function updateDebug() {
+  if ($('#dbg').hidden) return;
+  const i = +$('#dbgP').value, pl = P[i], r = pl.robot, d = pl.det, s = r && r.sensor;
+  const deg = x => (x * 180 / Math.PI).toFixed(0) + '°';
+  $('#dbgKv').innerHTML = `
+    <span>연결</span><b>${r && r.connected ? '✅ ' + r.address : '—'}</b>
+    <span>원시 X/Y/Z</span><b class="mono">${s ? `${s.ax} / ${s.ay} / ${s.az}` : '—'}</b>
+    <span>1g 기준값</span><b class="mono">${settings.players[i].G || '(보정 전: 16384)'}</b>
+    <span>중력 성분(g)</span><b class="mono">${d.grav ? d.grav.map(v => v.toFixed(2)).join(' / ') : '—'}</b>
+    <span>움직임 크기</span><b class="mono">${d.mag.toFixed(2)} g (감도 ${settings.sens.toFixed(2)})</b>
+    <span>roll / pitch</span><b class="mono">${deg(d.roll)} / ${deg(d.pitch)}</b>
+    <span>마지막 스윙</span><b>${d.last ? `${ARROW[d.last.dir]} ${DIR_KO[d.last.dir]} · ${d.last.method === 'ai' ? 'AI' : '축'} · ${d.last.strength.toFixed(1)}g` : '—'}</b>
+    <span>초당 패킷</span><b class="mono">${r && r.connected ? r.pps.toFixed(0) : '—'}</b>
+    <span>배터리 · 신호</span><b>${s ? `${s.battery} · ${s.signal} dBm` : '—'}</b>`;
+  const cv = $('#dbgCv'), g = cv.getContext('2d'), W = cv.width, H = cv.height, h = pl.hist;
+  g.clearRect(0, 0, W, H);
+  const yOf = v => H / 2 - v / 3 * (H / 2 - 6);
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+  for (const v of [-2, -1, 0, 1, 2]) { g.beginPath(); g.moveTo(0, yOf(v)); g.lineTo(W, yOf(v)); g.stroke(); }
+  g.setLineDash([8, 6]); g.strokeStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.moveTo(0, yOf(settings.sens)); g.lineTo(W, yOf(settings.sens)); g.stroke(); g.setLineDash([]);
+  const cols = ['#ff6b7a', '#6bff9e', '#6bb5ff', '#ffd04a'];
+  for (let k = 0; k < 4; k++) {
+    g.strokeStyle = cols[k]; g.lineWidth = k === 3 ? 3 : 2; g.beginPath();
+    h.forEach((row, j) => { const x = j / 299 * W, y = yOf(clamp(row[k], -3, 3)); j ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  }
+}
+// --- 모의 로봇 패널 ---
+function updateMock() {
+  if (!MOCK) return;
+  const el = $('#mockPanel'); el.hidden = false;
+  const rows = MockHamster.list.filter(Boolean).map(m => {
+    const c = `rgb(${m.led.join(',')})`;
+    return `<div>${m.id + 1}P 모의 햄스터 · LED <span class="led-sw" style="background:${c}"></span> · 소리 ${m.note ? '음표 ' + m.note : m.buzzer > 0 ? Math.round(m.buzzer) + 'Hz' : '없음'}</div>`;
+  }).join('');
+  el.innerHTML = `<b>🧪 모의 햄스터 모드 (?mock=1)</b><div class="small">마우스 = 기울이기 · 방향키 = 1P 휘두르기 · WASD = 2P · T/Y = 톡</div>${rows || '<div class="small">[햄스터 연결]을 누르면 가짜 동글이 연결돼요.</div>'}`;
+}
+
+/* =====================================================================
+   10. 메인 루프
+   ===================================================================== */
+let lastT = performance.now(), uiT = 0;
+function loop(now) {
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  const moving = !game.running || !game.paused;
+  const spd = game.running ? game.chart.speed : 3;
+  if (moving) for (const f of frames) { f.position.z += spd * dt; if (f.position.z > 3.5) f.position.z -= 96; }
+  if (game.running && !game.paused) game.frame(dt);
+  for (const i of [0, 1]) {
+    const robotMode = game.mode === 'robot' && P[i].robot;
+    const src = robotMode ? P[i].det : P[i].kb;
+    if (game.running) { sabers[i].base.set(game.players === 1 ? .8 : (i === 0 ? -.85 : .85), .5, 1.75); sabers[i].update(src.roll, src.pitch, dt); }
+  }
+  for (let k = effects.length - 1; k >= 0; k--) { const e = effects[k]; e.t += dt; if (e.t >= e.life) { e.kill(); effects.splice(k, 1); } else e.upd(dt); }
+  hitFrame.material.opacity = game.running ? .3 : .12;
+  calib.tick();
+  if (now - uiT > 150) { uiT = now; if (curScreen === 'scCheck') updateCheck(); if (curScreen === 'scSettings') updateAxisLive(); if (curScreen === 'scStart') renderSlots(); updateDebug(); updateMock(); }
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// 처음 상태
+if (!('serial' in navigator) && !MOCK) $('#noSerial').hidden = false;
+$('#calSens').value = settings.sens; $('#calSensV').textContent = settings.sens.toFixed(2) + ' g';
+renderSlots();
+window.__app = { HamsterS, MockHamster, P, game, settings, calib, music };   // 디버깅용
+</script>
+</body>
