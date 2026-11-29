@@ -176,7 +176,7 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
       <div class="prog"><i id="axBar"></i></div>
       <div class="msg" id="axMsg">[시작]을 누르세요.</div>
       <div class="row"><button class="b3 gold lg" id="axStart">▶ 시작</button><button class="b3 steel" id="axReset">기본값으로</button>
-        <button class="b3 mag" id="axApply" disabled>🎮 이 설정을 게임(1P)에 적용</button></div>
+        <button class="b3 mag" id="axApplyL" disabled>🎮 게임 ✋ 왼손 보정으로 저장</button><button class="b3 mag" id="axApplyR" disabled>🎮 게임 🤚 오른손 보정으로 저장</button></div>
       <h3 style="margin-top:16px">현재 축 설정</h3>
       <table class="t" id="axTable"></table>
       <p class="muted small" id="axInfo"></p>
@@ -727,17 +727,23 @@ const axisWiz = {
     cfg.axes = [x, y, z].map(a => ({ src: a.src, inv: a.inv }));
     cfg.G = Math.round(Math.hypot(...this.res.up)); saveCfg(); resetSignal();
     this.msg(`✅ 완료! 1g = 원시값 ${cfg.G}.${weak ? ' (자세가 조금 비스듬했어요. 결과가 이상하면 다시 해 보세요)' : ''} 이제 ③ 기울이기 테스트로 확인해 보세요.`);
-    $('#axApply').disabled = false; renderAxisTable();
+    $('#axApplyL').disabled = false; $('#axApplyR').disabled = false; renderAxisTable();
   },
   msg(t) { $('#axMsg').textContent = t; },
   render() { $('#axSteps').innerHTML = POSES.map((p, k) => `<div class="step ${this.active && k === this.i ? 'now' : (k < this.i || (!this.active && this.res[p.key]) ? 'done' : '')}"><div class="pic">${p.pic}</div><div class="nm">${k + 1}. ${p.nm}</div><div class="st">${p.how}</div></div>`).join(''); }
 };
 $('#axStart').addEventListener('click', () => axisWiz.start());
 $('#axReset').addEventListener('click', () => { cfg.axes = DEFAULT_AXES(); cfg.G = null; saveCfg(); resetSignal(); renderAxisTable(); toast('기본값(추천 쥐는 법 기준)으로 되돌렸어요.'); });
-$('#axApply').addEventListener('click', () => {
-  const g = LS.get('hsaber.cfg', {}); g.players = g.players || [{}, {}]; g.players[0] = Object.assign({}, g.players[0], { axes: cfg.axes, G: cfg.G, tpl: null });
-  LS.set('hsaber.cfg', g); toast('게임(햄스터 비트 슬래시) 1P에 이 축 설정을 적용했어요.\n게임에서 보정을 한 번 다시 해 주세요.');
-});
+const applyToGame = hand => {
+  const g = LS.get('hsaber.cfg', {});
+  g.profiles = g.profiles || {};
+  g.profiles[hand] = { axes: cfg.axes.map(x => ({ src: x.src, inv: x.inv })), G: cfg.G, tpl: null, at: Date.now() };
+  LS.set('hsaber.cfg', g);
+  toast(`게임(AI 햄스터 비트 슬래시)에 ${hand === 'left' ? '✋ 왼손' : '🤚 오른손'} 보정으로 저장했어요.
+게임 시작 화면에서 손을 고르고 [바로 시작]을 누르세요.`);
+};
+$('#axApplyL').addEventListener('click', () => applyToGame('left'));
+$('#axApplyR').addEventListener('click', () => applyToGame('right'));
 function renderAxisTable() {
   const names = [['좌우', '오른쪽 +'], ['위아래', '위쪽 +'], ['앞뒤', '내 쪽 +']];
   $('#axTable').innerHTML = '<tr><th>게임 방향</th><th>센서 축</th><th>부호</th></tr>' + cfg.axes.map((a, k) => `<tr><td>${names[k][0]} <span class="muted small">(${names[k][1]})</span></td><td class="mono">센서 ${'XYZ'[a.src]}</td><td>${a.inv ? '반대로 (−)' : '그대로 (+)'}</td></tr>`).join('');
