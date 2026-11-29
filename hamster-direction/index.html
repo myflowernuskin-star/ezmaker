@@ -222,6 +222,7 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
             </div>
           </div>
           <div class="sens-row">감도 <input type="range" id="swSens" min="0.4" max="2.5" step="0.05"><b id="swSensV"></b></div>
+          <div class="sens-row"><b id="swReady" class="small"></b></div>
           <div class="sens-row"><span class="muted small">움직임 크기</span><div class="barw" style="flex:1;height:22px"><i id="swMag" style="left:0;background:linear-gradient(90deg,var(--cyan),var(--mag))"></i><b id="swThr" style="background:var(--gold);width:3px"></b></div></div>
           <div class="sens-row"><label class="chk"><input type="checkbox" id="swRange"> 측정 범위 넓히기(실험) <span class="muted small">— 세게 휘두르면 값이 꽉 차는 경우</span></label>
             <select id="swRangeSel"><option value="0">±2g (기본)</option><option value="1">설정 1</option><option value="2">설정 2</option><option value="3">설정 3</option></select></div>
@@ -525,24 +526,39 @@ const mapRaw = s => mapVec([s.ax, s.ay, s.az]);
 const G = () => cfg.G || 16384;
 
 /* =====================================================================
-   신호 처리 v2 — 실제 햄스터S 기록에서 찾은 문제를 고친 버전
-     ① 같은 값 반복 걸러내기 : 패킷은 초당 ~50개지만 가속도는 ~3패킷마다 새 값 → 새 값만 사용
-     ② 16비트 넘침 펴기       : ±2g를 넘으면 값이 반대쪽 끝(−2g↔+2g)으로 넘어감 → 이어 붙여 복원
-     ③ 중력(자세) 다시 맞추기 : 가만히 있으면 바로 맞추고, 스윙이 끝나면 끝난 자세로 다시 맞춤 (가짜 스윙 방지)
-   방향 판정 3가지
+   신호 처리 v3 — 실제 햄스터S 기록 2차 분석 반영
+     ① 같은 값 반복 걸러내기 : 새 값만 사용
+     ② 끝(±2g)에서 뒤집힌 값만 바로잡기 : 직전 값이 끝 근처이고 새 값이 반대쪽 끝 근처일 때만
+        (v2는 세게 휘두를 때의 진짜 큰 변화까지 넘침으로 착각해 4g가 남는 문제가 있었음)
+     ③ 스윙 하나가 끝나면 손이 잠깐 멈출 때까지 다음 스윙을 받지 않음 (가짜 연속 스윙 방지)
+   방향 판정
      A. 처음 방향   : 움직임이 시작된 순간(새 값 2개)의 방향
-     B. 기울기 변화 : 휘두르기 전·후 자세의 차이 (손목을 돌리는 동작에 강함)
+     B. 기울기 변화 : 휘두르기 전·후 중력 방향 벡터의 차이 (각도 대신 벡터 → 검 끝이 수평이어도 안정)
      C. AI 학습     : 방향마다 3번씩 보여 준 내 동작 중 가장 가까운 것 (k-최근접 이웃)
    ===================================================================== */
-const sig = { g: [0, 0, 0], grav: null, dyn: [0, 0, 0], mag: 0, roll: 0, pitch: 0, cap: null, refr: 0, last: null,
-  lastKey: '', prevW: null, off: [0, 0, 0], wraps: 0, uniq: 0, dup: 0, rateT0: 0, rateN: 0, rate: 0, recent: [], sat: 0 };
+const RAIL = 26000, FLIP = 22000;     // 끝 근처 판정 기준 (원시값, ±32767이 끝)
+const sig = { g: [0, 0, 0], grav: null, dyn: [0, 0, 0], mag: 0, roll: 0, pitch: 0, cap: null, refr: 0, last: null, ready: false,
+  lastKey: '', prevOut: null, fixes: 0, uniq: 0, dup: 0, rateT0: 0, rateN: 0, rate: 0, recent: [], sat: 0 };
 const norm = v => { const m = Math.hypot(...v) || 1; return v.map(x => x / m); };
 const vmean = arr => [0, 1, 2].map(k => arr.reduce((a, v) => a + v[k], 0) / arr.length);
 const spread = arr => { const m = vmean(arr); return Math.max(...arr.map(v => Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2]))); };
 const rollOf = n => Math.atan2(-n[0], n[1]), pitchOf = n => Math.atan2(n[2], n[1]);
-const deg = r => { let d = r * 180 / Math.PI; while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
 function dirOf(v) { return Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] > 0 ? 'right' : 'left') : (v[1] > 0 ? 'up' : 'down'); }
-function resetSignal() { Object.assign(sig, { grav: null, cap: null, refr: 0, lastKey: '', prevW: null, off: [0, 0, 0], recent: [] }); }
+function resetSignal() { Object.assign(sig, { grav: null, cap: null, refr: 0, lastKey: '', prevOut: null, recent: [], ready: false }); }
+// 기울기 변화(중력 벡터 차이)로 방향: 왼쪽으로 기울면 좌우 성분 +, 검 끝이 앞으로 가면 앞뒤 성분 +
+function tiltDir(dn) {
+  const ax = Math.abs(dn[0]), az = Math.abs(dn[2]);
+  if (Math.max(ax, az) < .25) return 'none';
+  return ax >= az ? (dn[0] > 0 ? 'left' : 'right') : (dn[2] > 0 ? 'down' : 'up');
+}
+function fixRaw(r0) {   // ② 끝에서 뒤집힌 값 바로잡기
+  if (!sig.prevOut) return r0.slice();
+  return r0.map((v, k) => {
+    const p = sig.prevOut[k];
+    if (Math.abs(p) > RAIL && Math.abs(v) > FLIP && Math.sign(v) !== Math.sign(p)) { sig.fixes++; return v + Math.sign(p) * 65536; }
+    return v;
+  });
+}
 
 function feed(s) {
   const r0 = [s.ax, s.ay, s.az], key = r0.join(','), now = s.t;
@@ -550,23 +566,15 @@ function feed(s) {
   sig.lastKey = key; sig.uniq++; sig.rateN++;
   if (!sig.rateT0) sig.rateT0 = now;
   if (now - sig.rateT0 >= 1000) { sig.rate = sig.rateN * 1000 / (now - sig.rateT0); sig.rateN = 0; sig.rateT0 = now; }
-  if (sig.prevW) for (let k = 0; k < 3; k++) {                                // ② 넘침 펴기
-    const d = r0[k] - sig.prevW[k];
-    if (d > 32768) { sig.off[k] -= 65536; sig.wraps++; } else if (d < -32768) { sig.off[k] += 65536; sig.wraps++; }
-  }
-  sig.prevW = r0;
-  const raw = r0.map((v, k) => v + sig.off[k]);
+  const raw = fixRaw(r0); sig.prevOut = raw;
   const g = mapVec(raw).map(v => v / G()); sig.g = g;
   const gm = Math.hypot(...g);
-  sig.recent.push(g); if (sig.recent.length > 5) sig.recent.shift();
-  // 넘침 보정이 꼬였을 때 안전장치: 가만히 있는데 크기가 1g와 크게 다르면 보정을 0으로
-  if (sig.off.some(o => o) && sig.recent.length >= 4 && spread(sig.recent) < .1 && Math.abs(gm - 1) > .5) { sig.off = [0, 0, 0]; sig.recent = []; }
+  sig.recent.push(g); if (sig.recent.length > 4) sig.recent.shift();
   if (!sig.grav) sig.grav = g.slice();
-  const busy = sig.cap || now < sig.refr;
-  if (!busy) {                                                               // ③ 중력 추정
-    const calm = sig.recent.length >= 4 && spread(sig.recent) < .08 && Math.abs(gm - 1) < .15;
-    if (calm) sig.grav = vmean(sig.recent);
-    else if (Math.abs(gm - 1) < .3) for (let k = 0; k < 3; k++) sig.grav[k] += .15 * (g[k] - sig.grav[k]);
+  const calm = sig.recent.length >= 3 && spread(sig.recent) < .1 && Math.abs(gm - 1) < .2;
+  if (!sig.cap) {                                                            // ③ 중력 추정 · 준비 상태
+    if (calm) { sig.grav = vmean(sig.recent); if (now >= sig.refr) sig.ready = true; }
+    else if (Math.abs(gm - 1) < .3 && sig.ready) for (let k = 0; k < 3; k++) sig.grav[k] += .12 * (g[k] - sig.grav[k]);
   }
   const d = [0, 1, 2].map(k => g[k] - sig.grav[k]), mag = Math.hypot(...d);
   sig.dyn = d; sig.mag = mag;
@@ -577,42 +585,37 @@ function feed(s) {
     c.trace.push({ t: el, g: g.slice(), d: d.slice() }); if (sat) c.sat = true;
     if (mag > c.peak) { c.peak = mag; c.peakV = d.slice(); }
     if (el >= 700) return finishSwing(now);                                  // 0.7초 동안 기록 (끝난 자세까지)
-  } else if (now >= sig.refr && mag >= cfg.sens) {
-    sig.cap = { t: now, n0: norm(sig.grav), g0: sig.grav.slice(), trace: [{ t: 0, g: g.slice(), d: d.slice() }], peak: mag, peakV: d.slice(), sat, wraps0: sig.wraps };
+  } else if (sig.ready && mag >= cfg.sens) {
+    sig.cap = { t: now, n0: norm(sig.grav), trace: [{ t: 0, g: g.slice(), d: d.slice() }], peak: mag, peakV: d.slice(), sat, fixes0: sig.fixes };
   }
   return null;
 }
 function finishSwing(now) {
-  const c = sig.cap; sig.cap = null; sig.refr = now + 150;
+  const c = sig.cap; sig.cap = null; sig.ready = false; sig.refr = now + 150; sig.recent = [];   // 손이 멈출 때까지 다음 스윙 안 받음
   const tr = c.trace;
   const startV = tr.slice(0, 2).reduce((a, p) => a.map((v, k) => v + p.d[k]), [0, 0, 0]);
   const tail = tr.filter(p => p.t >= 450).map(p => p.g), after = tail.length ? vmean(tail) : tr[tr.length - 1].g;
-  const n1 = norm(after);
-  const dRoll = deg(rollOf(n1) - rollOf(c.n0)), dPitch = deg(pitchOf(n1) - pitchOf(c.n0));
-  sig.grav = after.slice(); sig.recent = [];                                 // 끝난 자세로 다시 맞춤
+  const n1 = norm(after), dn = [0, 1, 2].map(k => n1[k] - c.n0[k]);
   if (c.sat) sig.sat++;
-  const A = dirOf(startV);
-  const big = Math.max(Math.abs(dRoll), Math.abs(dPitch));
-  const B = big < 12 ? 'none' : (Math.abs(dRoll) >= Math.abs(dPitch) ? (dRoll > 0 ? 'right' : 'left') : (dPitch > 0 ? 'down' : 'up'));
-  const feat = featOf(startV, c.peakV, dRoll, dPitch);
-  const sw = { t: c.t, A, B, C: ai.classify(feat), startV: norm(startV), peakV: norm(c.peakV), peak: c.peak, dRoll, dPitch,
-    sat: c.sat, wrapped: sig.wraps > c.wraps0, trace: tr, feat };
+  const feat = featOf(startV, c.peakV, dn);
+  const sw = { t: c.t, A: dirOf(startV), B: tiltDir(dn), C: ai.classify(feat), startV: norm(startV), peakV: norm(c.peakV), peak: c.peak,
+    dn, sat: c.sat, fixed: sig.fixes > c.fixes0, trace: tr, feat };
   sig.last = sw; return sw;
 }
-// AI 특징: 처음 방향(3) + 가장 센 순간 방향(3) + 기울기 변화(2)
-function featOf(startV, peakV, dRoll, dPitch) {
+// AI 특징: 처음 방향(3) + 가장 센 순간 방향(3) + 중력 방향 변화(3)
+function featOf(startV, peakV, dn) {
   const a = norm(startV), b = norm(peakV);
-  return [a[0], a[1], a[2], b[0] * .7, b[1] * .7, b[2] * .7, clamp(dRoll / 45, -2, 2), clamp(dPitch / 45, -2, 2)];
+  return [a[0], a[1], a[2], b[0] * .7, b[1] * .7, b[2] * .7, dn[0], dn[1] * .5, dn[2]];
 }
 const ai = {
-  ex: LS.get('hdir.ai', []), training: false, queue: [], i: 0,
+  ex: LS.get('hdir.ai3', []), training: false, queue: [], i: 0,
   classify(f) {
     if (this.ex.length < 4) return 'untrained';
     const ds = this.ex.map(e => ({ dir: e.dir, d: Math.hypot(...f.map((v, k) => v - e.f[k])) })).sort((a, b) => a.d - b.d).slice(0, 3);
     const votes = {}; ds.forEach((x, k) => votes[x.dir] = (votes[x.dir] || 0) + (3 - k));
     return Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
   },
-  save() { LS.set('hdir.ai', this.ex); }
+  save() { LS.set('hdir.ai3', this.ex); }
 };
 
 /* =====================================================================
@@ -808,15 +811,15 @@ const swingTest = {
     drawSwing(sw);
     const tag = (k, v) => { const ok = this.target && v === this.target, name = v === 'none' ? '없음' : v === 'untrained' ? '학습 전' : `${AR[v]} ${KO[v]}`;
       return `${k} <b class="${!this.target || v === 'untrained' ? '' : ok ? 'ok' : 'bad'}">${name}${this.target && v !== 'untrained' ? (ok ? ' ✅' : ' ❌') : ''}</b>`; };
-    const extra = `<span class="muted small"> · 기울기 변화 좌우 ${sw.dRoll.toFixed(0)}° 앞뒤 ${sw.dPitch.toFixed(0)}°${sw.wrapped ? ' · 넘침 보정함' : ''}</span>`;
+    const extra = `<span class="muted small"> · 기울기 변화 좌우 ${sw.dn[0].toFixed(2)} 앞뒤 ${sw.dn[2].toFixed(2)}${sw.fixed ? ' · 끝값 보정함' : ''}</span>`;
     if (ai.training) {
       ai.ex.push({ dir: this.target, f: sw.feat }); ai.i++; ai.save();
       $('#swMsg').innerHTML = `학습: ${AR[this.target]} 저장 ✓`; robot && robot.beep(660, 60);
       setTimeout(() => this.nextTrain(), 600); return;
     }
     if (!this.target) { $('#swMsg').innerHTML = `인식 — ${tag('A', sw.A)} · ${tag('B', sw.B)} · ${tag('C', sw.C)}${extra}`; return; }
-    this.log.push({ want: this.target, A: sw.A, B: sw.B, C: sw.C, peak: +sw.peak.toFixed(2), sat: sw.sat, wrapped: sw.wrapped,
-      dRoll: Math.round(sw.dRoll), dPitch: Math.round(sw.dPitch), sv: sw.startV.map(v => +v.toFixed(2)),
+    this.log.push({ want: this.target, A: sw.A, B: sw.B, C: sw.C, peak: +sw.peak.toFixed(2), sat: sw.sat, fixed: sw.fixed,
+      dn: sw.dn.map(v => +v.toFixed(2)), sv: sw.startV.map(v => +v.toFixed(2)),
       trace: sw.trace.map(p => [Math.round(p.t), ...p.d.map(x => +x.toFixed(2))]) });
     $('#swMsg').innerHTML = `목표 ${AR[this.target]} → ${tag('A', sw.A)} · ${tag('B', sw.B)} · ${tag('C', sw.C)}${extra}`;
     if (robot) { const ok = [sw.A, sw.B, sw.C].includes(this.target); robot.beep(ok ? 880 : 220, ok ? 80 : 140); }
@@ -828,7 +831,7 @@ $$('.dirbtns button').forEach(b => b.addEventListener('click', () => { swingTest
 $('#swAuto').addEventListener('click', () => swingTest.startAuto());
 $('#swTrain').addEventListener('click', () => swingTest.startTrain());
 $('#swForget').addEventListener('click', () => { ai.ex = []; ai.save(); renderAI(); renderCM(); toast('AI 학습을 지웠어요.'); });
-$('#swClear').addEventListener('click', () => { swingTest.log = []; sig.sat = 0; sig.wraps = 0; renderCM(); });
+$('#swClear').addEventListener('click', () => { swingTest.log = []; sig.sat = 0; sig.fixes = 0; renderCM(); });
 $('#swSens').value = cfg.sens; $('#swSensV').textContent = cfg.sens.toFixed(2) + ' g';
 $('#swSens').addEventListener('input', e => { cfg.sens = +e.target.value; $('#swSensV').textContent = cfg.sens.toFixed(2) + ' g'; saveCfg(); });
 $('#swRange').checked = cfg.gravityRange > 0; $('#swRangeSel').value = cfg.gravityRange;
@@ -847,7 +850,7 @@ function renderCM() {
     for (const w of DIRS) h += `<tr><th>${AR[w]} ${KO[w]}</th>` + cols.map(g => { const n = valid.filter(r => r.want === w && r[key] === g).length; return `<td class="${n ? (w === g ? 'diag' : 'off') : ''}">${n || ''}</td>`; }).join('') + '</tr>';
     return h + '</table></div>';
   }).join('');
-  $('#satInfo').textContent = `· 센서 새 값: 초당 ${sig.rate.toFixed(0)}회 · ±2g 넘침 보정 ${sig.wraps}번 · 최대치 도달 스윙 ${sig.sat}번`;
+  $('#satInfo').textContent = `· 센서 새 값: 초당 ${sig.rate.toFixed(0)}회 · 끝값 뒤집힘 보정 ${sig.fixes}번 · 최대치 도달 스윙 ${sig.sat}번`;
 }
 function drawSwing(sw) {
   const c = $('#swCv'), g = c.getContext('2d'), W = c.width, cx = W / 2, cy = W / 2, S = W * .42 / 3;   // 3g = 원 끝
@@ -866,7 +869,7 @@ function drawSwing(sw) {
   const arrow = (v, col, dash) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = 7; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + v[0] * 2.6 * S, cy - v[1] * 2.6 * S); g.stroke(); g.setLineDash([]); };
   arrow(sw.startV, '#ffd278');
   // 기울기 변화 화살표: 좌우 기울기 → 가로, 앞뒤 기울기 → 세로 (앞으로 숙이면 '아래')
-  const tv = [clamp(sw.dRoll / 45, -1.1, 1.1), clamp(-sw.dPitch / 45, -1.1, 1.1)];
+  const tv = [clamp(-sw.dn[0] * 1.2, -1.1, 1.1), clamp(-sw.dn[2] * 1.2, -1.1, 1.1)];   // 왼쪽 기울기(+x) → 왼쪽, 앞으로(+z) → 아래
   arrow(tv, '#f14ddd', [14, 10]);
 }
 
@@ -877,17 +880,17 @@ function buildLog() {
   const L = swingTest.log, acc = k => { const v = k === 'C' ? L.filter(r => r.C !== 'untrained') : L; return v.length ? Math.round(v.filter(r => r.want === r[k]).length / v.length * 100) + '%' : '-'; };
   const tot = sig.uniq + sig.dup;
   const lines = [
-    '=== 햄스터S 방향 테스트 기록 v2 ===', `날짜: ${new Date().toLocaleString('ko-KR')}`,
+    '=== 햄스터S 방향 테스트 기록 v3 ===', `날짜: ${new Date().toLocaleString('ko-KR')}`,
     `축 설정: 좌우=${cfg.axes[0].inv ? '-' : '+'}${'XYZ'[cfg.axes[0].src]}, 위아래=${cfg.axes[1].inv ? '-' : '+'}${'XYZ'[cfg.axes[1].src]}, 앞뒤=${cfg.axes[2].inv ? '-' : '+'}${'XYZ'[cfg.axes[2].src]}`,
     `1g 기준값: ${cfg.G || '보정 전'} · 감도: ${cfg.sens}g · 측정범위 설정: ${cfg.gravityRange}`,
-    `센서: 새 값 초당 ${sig.rate.toFixed(1)}회 · 반복 패킷 비율 ${tot ? Math.round(sig.dup / tot * 100) : 0}% · 넘침 보정 ${sig.wraps}번 · 최대치 도달 ${sig.sat}번`,
+    `센서: 새 값 초당 ${sig.rate.toFixed(1)}회 · 반복 패킷 비율 ${tot ? Math.round(sig.dup / tot * 100) : 0}% · 끝값 뒤집힘 보정 ${sig.fixes}번 · 최대치 도달 ${sig.sat}번`,
     `자동 맞추기 원시값: ${axisWiz.res.up ? JSON.stringify(Object.fromEntries(Object.entries(axisWiz.res).map(([k, v]) => [k, v.map(Math.round)]))) : '없음'}`,
     `기울이기 테스트: ${tiltTest.results.length ? tiltTest.results.map(r => `${r.want}->${r.got}${r.timeout ? '(시간초과)' : ''}`).join(', ') : '없음'}`,
     `AI 학습 동작: ${ai.ex.length}개 (${DIRS.map(d => d + ':' + ai.ex.filter(e => e.dir === d).length).join(' ')})`,
     `휘두르기: ${L.length}회 · A 처음 방향 ${acc('A')} · B 기울기 변화 ${acc('B')} · C AI 학습 ${acc('C')}`,
-    '', '목표 | A | B | C | 최대(g) | 기울기변화(좌우°,앞뒤°) | 처음방향(x,y,z) | 궤적[ms,x,y,z]…'
+    '', '목표 | A | B | C | 최대(g) | 중력변화(x,y,z) | 처음방향(x,y,z) | 궤적[ms,x,y,z]…'
   ];
-  for (const r of L.slice(-30)) lines.push(`${r.want} | ${r.A} | ${r.B} | ${r.C} | ${r.peak}${r.sat ? '*' : ''}${r.wrapped ? 'w' : ''} | ${r.dRoll},${r.dPitch} | ${r.sv.join(',')} | ${r.trace.map(v => v.join(',')).join(' ')}`);
+  for (const r of L.slice(-30)) lines.push(`${r.want} | ${r.A} | ${r.B} | ${r.C} | ${r.peak}${r.sat ? '*' : ''}${r.fixed ? 'f' : ''} | ${r.dn.join(',')} | ${r.sv.join(',')} | ${r.trace.map(v => v.join(',')).join(' ')}`);
   return lines.join('\n');
 }
 $('#logRefresh').addEventListener('click', () => $('#logTxt').value = buildLog());
@@ -906,6 +909,7 @@ function renderBars() {
   ['좌우', '위아래', '앞뒤'].forEach((n, k) => { const v = gm[k], w = clamp(Math.abs(v) / 2 * 50, 0, 50); rows.push(`<span>${n}</span><div class="barw"><i style="${v >= 0 ? 'left:50%' : `left:${50 - w}%`};width:${w}%;background:${['#f14ddd', '#28e7fa', '#ffd278'][k]}"></i><b></b></div><span class="mono">${s ? v.toFixed(2) + 'g' : '—'}</span>`); });
   $('#bars').innerHTML = rows.join('');
   $('#poseTxt').innerHTML = s ? `좌우 기울기 <b>${(sig.roll * 180 / Math.PI).toFixed(0)}°</b> · 앞뒤 기울기 <b>${(sig.pitch * 180 / Math.PI).toFixed(0)}°</b> · 움직임 <b>${sig.mag.toFixed(2)}g</b>` : '햄스터를 연결하면 값이 나와요.';
+  $('#swReady').innerHTML = !s ? '' : sig.cap ? '<span class="cy">● 휘두르기 기록 중…</span>' : sig.ready ? '<span class="ok">● 준비됨 — 휘두르세요</span>' : '<span class="gd">● 잠깐 멈추세요 (손을 멈추면 준비돼요)</span>';
   $('#swMag').style.width = clamp(sig.mag / 3 * 100, 0, 100) + '%'; $('#swThr').style.left = clamp(cfg.sens / 3 * 100, 0, 100) + '%';
 }
 let uiT = 0;
