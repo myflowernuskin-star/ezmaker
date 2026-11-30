@@ -121,7 +121,8 @@ p,li,label,td,th{font-size:19px;line-height:1.55}
 input[type=range]{accent-color:var(--cyan);height:28px}
 
 /* ---------- 난이도 ---------- */
-.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:14px 0}
+.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px;margin:10px 0}
+.lvl-h{grid-column:1/-1;font-size:21px;font-weight:900;color:var(--gold);margin-top:4px}
 .diff{background:url(assets/frame_steel.svg) center/100% 100% no-repeat;padding:26px 18px;text-align:center;cursor:pointer;
   filter:drop-shadow(0 7px 0 #1a2335);transition:transform .08s,filter .15s}
 .diff:hover{filter:drop-shadow(0 7px 0 #1a2335) brightness(1.15)}
@@ -241,9 +242,8 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
     <div class="grid-btns">
       <button class="b3 xl green w3" id="btnQuick" disabled><img class="ic" src="assets/icon_play.svg" alt=""> 바로 시작</button>
       <button class="b3 xl blue w3" id="btnPlayRobot" disabled>🎯 보정하고 시작</button>
-      <button class="b3 lg orange w2" id="btnKeyboard">⌨️ 키보드로 연습</button>
-      <button class="b3 lg gray w2" id="btnSettings"><img class="ic" src="assets/icon_settings.svg" alt=""> 설정</button>
-      <button class="b3 lg gray w2" id="btnCheck">🔧 로봇 점검</button>
+      <button class="b3 lg gray w3" id="btnSettings"><img class="ic" src="assets/icon_settings.svg" alt=""> 설정</button>
+      <button class="b3 lg gray w3" id="btnCheck">🔧 로봇 점검</button>
     </div>
     <p class="muted small" style="margin:6px 0 0;text-align:center">연결이 안 되면 로보메이션 링크·엔트리 하드웨어 프로그램을 종료하세요 · F2 키: 센서 디버그 패널</p>
   </div>
@@ -696,11 +696,11 @@ class SwingDetector {
     const gm = hyp3(g);
     this.recent.push(g); if (this.recent.length > 4) this.recent.shift();
     if (!this.grav) this.grav = g.slice();
-    const calm = this.recent.length >= 3 && spread3(this.recent) < .1 && Math.abs(gm - 1) < .2;
+    const calm = this.recent.length >= 3 && spread3(this.recent) < .14 && Math.abs(gm - 1) < .3;   // 손이 거의 멈춤 (조건을 조금 완화)
     if (!this.cap) {                                                          // ③ 중력 추정 · 준비 상태
       if (calm) { this.grav = vmean3(this.recent); if (now >= this.cool) this.ready = true; }
       else if (this.ready && Math.abs(gm - 1) < .3) for (let k = 0; k < 3; k++) this.grav[k] += .12 * (g[k] - this.grav[k]);
-      else if (!this.ready && now > this.cool + 900 && this.recent.length >= 3) { this.grav = vmean3(this.recent); this.ready = true; }  // 오래 안 멈추면 지금 자세로 다시 맞춤
+      else if (!this.ready && now > this.cool + 350 && this.recent.length >= 2) { this.grav = vmean3(this.recent.slice(-2)); this.ready = true; }  // 손이 계속 움직여도 0.35초 뒤엔 지금 자세로 다시 맞추고 준비 (예전 0.9초)
     }
     const d = [0, 1, 2].map(k => g[k] - this.grav[k]), mag = hyp3(d);
     this.dyn = d; this.mag = mag;
@@ -712,6 +712,8 @@ class SwingDetector {
       for (let k = 0; k < 3; k++) this.cap.sum[k] += d[k];
       this.cap.n++; this.cap.peak = Math.max(this.cap.peak, mag);
       if (this.cap.n >= 2) swing = this._finish();                            // ④ 새 값 2개로 판정 (약 0.03~0.06초)
+    } else if (this.ready && mag >= settings.sens * 1.8 && (() => { const a = [Math.abs(d[0]), Math.abs(d[1])].sort((x, y) => y - x); return a[0] > a[1] * 2.2; })()) {
+      this.cap = { sum: d.slice(), n: 1, peak: mag, t: now }; swing = this._finish();   // 세고 방향이 뚜렷하면 첫 값으로 바로 판정 (약 0.03초 빨라짐)
     } else if (this.ready && mag >= settings.sens) {
       this.cap = { sum: d.slice(), n: 1, peak: mag, t: now };
     }
@@ -719,7 +721,7 @@ class SwingDetector {
     return swing;
   }
   _finish() {
-    const c = this.cap; this.cap = null; this.ready = false; this.cool = c.t + 250; this.recent = [];
+    const c = this.cap; this.cap = null; this.ready = false; this.cool = c.t + 200; this.recent = [];
     const vec = norm3(c.sum);
     return Object.assign({ vec, strength: c.peak, t: c.t }, classifySwing(this.p, vec));
   }
@@ -827,16 +829,17 @@ if (navigator.serial) navigator.serial.addEventListener('disconnect', e => {
    ===================================================================== */
 const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am F C G (MIDI)
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-// 오리지널 음악 팩 (드라이브 '음악' 폴더). start = 첫 블록 시각, end = 마무리 구간 시작(이후 블록 없음), len = 음악 길이(잔향 제외)
+// 신나는 음악 팩 v2 (tools/compose_happy.cjs로 작곡·합성한 오리지널 곡) + 승리의 펄스(드라이브 음악 팩)
+// start = 첫 블록 시각, end = 마무리 구간 시작(이후 블록 없음), len = 음악 길이(잔향 제외)
 const TRACKS = {
-  paw_step:     { file: 'ahs_music_paw_step_88_v01',      title: '햄스터 발걸음',   bpm: 88,  start: 5.454545, end: 54.545455, len: 65.454545 },
-  neon_hop:     { file: 'ahs_music_neon_hop_100_v01',     title: '네온 통통 점프',  bpm: 100, start: 4.8,      end: 67.2,      len: 76.8 },
-  first_slash:  { file: 'ahs_music_first_slash_112_v01',  title: '첫 번째 슬래시',  bpm: 112, start: 8.571429, end: 94.285714, len: 102.857143 },
-  pulse_runner: { file: 'ahs_music_pulse_runner_116_v01', title: '펄스 러너',       bpm: 116, start: 4.137931, end: 57.931034, len: 66.206897 },
-  prism_dash:   { file: 'ahs_music_prism_dash_124_v01',   title: '프리즘 대시',     bpm: 124, start: 3.870968, end: 61.935484, len: 69.677419 },
-  neon_paw:     { file: 'ahs_music_neon_paw_128_v01',     title: '네온 발자국',     bpm: 128, start: 7.5,      end: 112.5,     len: 120 },
-  lounge:       { file: 'ahs_music_orbit_lounge_96_v01',  title: '궤도 라운지',     bpm: 96,  len: 40 },
-  victory:      { file: 'ahs_music_victory_pulse_120_v01', title: '승리의 펄스',    bpm: 120, len: 8 }
+  sparkle: { file: 'ahs_music_happy_sparkle_100_v02', title: '반짝 출발',     bpm: 100, start: 4.8,      end: 57.6,      len: 62.4 },
+  dance:   { file: 'ahs_music_happy_dance_104_v02',   title: '좌우 댄스',     bpm: 104, start: 4.615385, end: 55.384615, len: 60 },
+  quest:   { file: 'ahs_music_happy_quest_108_v02',   title: '네 방향 모험',  bpm: 108, start: 4.444444, end: 57.777778, len: 62.222222 },
+  bounce:  { file: 'ahs_music_happy_bounce_112_v02',  title: '통통 리듬',     bpm: 112, start: 4.285714, end: 55.714286, len: 60 },
+  rush:    { file: 'ahs_music_happy_rush_118_v02',    title: '신나는 질주',   bpm: 118, start: 4.067797, end: 56.949153, len: 61.016949 },
+  champ:   { file: 'ahs_music_happy_champ_122_v02',   title: '햄스터 챔피언', bpm: 122, start: 3.934426, end: 59.016393, len: 62.950820 },
+  lounge:  { file: 'ahs_music_happy_lobby_110_v02',   title: '햄스터 놀이터', bpm: 110, len: 34.909091 },
+  victory: { file: 'ahs_music_victory_pulse_120_v01', title: '승리의 펄스',   bpm: 120, len: 8 }
 };
 class Music {
   // 음원 불러오기 (없으면 합성 비트로 대신 재생)
@@ -1155,16 +1158,17 @@ addEventListener('resize', resize); resize();
 /* =====================================================================
    7. 게임
    ===================================================================== */
+// win = 판정 범위(초): 완벽 / 좋아 — 초등학생용으로 넉넉하게
 const DIFF = {
-  easy1:   { name: '쉬움 1', sub: '아무 방향 OK', track: 'paw_step',     every: 2,   rest: .04, dirs: 'any', anyP: 1,   speed: 8.5,  emoji: '🌱', desc: '● 블록만 나와요. 박자에 맞춰 아무 방향으로나 휘두르면 OK!' },
-  easy2:   { name: '쉬움 2', sub: '왼쪽·오른쪽',  track: 'neon_hop',     every: 2,   rest: .06, dirs: 'lr',  anyP: .15, speed: 9.5,  emoji: '🌱', desc: '← 왼쪽, → 오른쪽 두 방향만 나와요.' },
-  easy3:   { name: '쉬움 3', sub: '네 방향',      track: 'first_slash',  every: 2,   rest: .08, dirs: 'all', anyP: .25, speed: 10,   emoji: '🌱', desc: '위·아래·왼쪽·오른쪽 네 방향. 블록 간격이 넉넉해요.' },
-  normal1: { name: '보통 1', sub: '한 박마다',    track: 'pulse_runner', every: 1,   rest: .28, dirs: 'all', anyP: .1,  speed: 11.5, emoji: '🔥', desc: '한 박마다 블록! 중간중간 쉬는 박자가 있어요.' },
-  normal2: { name: '보통 2', sub: '쉬지 않고',    track: 'prism_dash',   every: 1.5, rest: .04, dirs: 'all', anyP: .05, speed: 13,   emoji: '🔥', desc: '쉬는 박자 없이 계속 이어지고, 블록이 더 빨라요.' },
-  hard:    { name: '어려움', sub: '메인 곡',      track: 'neon_paw',     every: 1.5, rest: 0,   dirs: 'all', anyP: 0,   speed: 15,   emoji: '⚡', desc: '가장 빠르고 긴 메인 곡. 끝까지 쉬지 않고 베어요!' }
+  l1a: { name: '1단계 ①', sub: '아무 방향 OK', track: 'sparkle', every: 2,   rest: .04, dirs: 'any', anyP: 1,   speed: 7.5, win: [.11, .26], emoji: '🌱', desc: '● 블록만 나와요. 박자에 맞춰 아무 방향으로나 휘두르면 OK!' },
+  l1b: { name: '1단계 ②', sub: '왼쪽·오른쪽',  track: 'dance',   every: 2,   rest: .05, dirs: 'lr',  anyP: .2,  speed: 8,   win: [.11, .26], emoji: '🌱', desc: '← 왼쪽, → 오른쪽 두 방향만 나와요.' },
+  l1c: { name: '1단계 ③', sub: '위·아래도',    track: 'quest',   every: 2,   rest: .06, dirs: 'all', anyP: .3,  speed: 8.5, win: [.11, .25], emoji: '🌱', desc: '위·아래·왼쪽·오른쪽 네 방향. 천천히 나와요.' },
+  l2a: { name: '2단계 ①', sub: '네 방향',      track: 'bounce',  every: 2,   rest: .04, dirs: 'all', anyP: .12, speed: 9.5, win: [.1, .22],  emoji: '🔥', desc: '네 방향이 섞여 나오고, 블록이 조금 빨라요.' },
+  l2b: { name: '2단계 ②', sub: '조금 빠르게',  track: 'rush',    every: 1.5, rest: .15, dirs: 'all', anyP: .08, speed: 10.5, win: [.1, .21], emoji: '🔥', desc: '블록 간격이 짧아져요. 휘두른 뒤 바로 다음 준비!' },
+  l2c: { name: '2단계 ③', sub: '챔피언 도전',  track: 'champ',   every: 1.5, rest: .05, dirs: 'all', anyP: 0,   speed: 11.5, win: [.09, .2], emoji: '🏆', desc: '쉬는 박자 거의 없이 이어져요. 끝까지 도전!' }
 };
-const OLD_DIFF = { easy: 'easy3', normal: 'normal1' };   // 예전 저장값 바꾸기
-const PERFECT_W = .08, GOOD_W = .17;
+const OLD_DIFF = { easy: 'l1c', normal: 'l2a', hard: 'l2c', easy1: 'l1a', easy2: 'l1b', easy3: 'l1c', normal1: 'l2a', normal2: 'l2b' };   // 예전 저장값 바꾸기
+const winOf = () => DIFF[game.diff].win;   // [완벽, 좋아] 판정 범위
 function makeChart(key, players) {
   const d = DIFF[key], tr = TRACKS[d.track], spb = 60 / tr.bpm;
   const startBeat = Math.round(tr.start / spb), endBeat = Math.round(tr.end / spb);   // 곡의 블록 구간(카운트인 뒤 ~ 마무리 전)
@@ -1177,7 +1181,7 @@ function makeChart(key, players) {
     if (rel > 0 && rnd() < d.rest) continue;
     let who;
     if (players === 1) who = [0];
-    else who = (!key.startsWith('easy') && rnd() < .18) ? [0, 1] : [Math.floor(rel / d.every) % 2];
+    else who = (key.startsWith('l2') && rnd() < .12) ? [0, 1] : [Math.floor(rel / d.every) % 2];
     for (const p of who) {
       let dir;
       if (d.dirs === 'any' || rnd() < d.anyP) dir = 'any';
@@ -1191,7 +1195,7 @@ function makeChart(key, players) {
 }
 const newStats = () => ({ score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0, wrong: 0 });
 const game = {
-  running: false, paused: false, mode: 'keyboard', players: 1, diff: (k => DIFF[k] ? k : (OLD_DIFF[k] || 'easy1'))(LS.get('hsaber.diff', 'easy1')),
+  running: false, paused: false, mode: 'keyboard', players: 1, diff: (k => DIFF[k] ? k : (OLD_DIFF[k] || 'l1a'))(LS.get('hsaber.diff', 'l1a')),
   blocks: [], next: 0, chart: null, stats: [newStats(), newStats()], lastTapAct: 0,
 
   async start() {
@@ -1223,7 +1227,7 @@ const game = {
     // 이동·놓침
     for (const b of this.blocks) {
       b.mesh.position.z = Z_HIT - (b.t - t) * ch.speed;
-      if (!b.done && t > b.t + GOOD_W) this.judge(b, 'miss');
+      if (!b.done && t > b.t + winOf()[1]) this.judge(b, 'miss');
       if (b.done && !b.cut) {                       // 놓친 블록은 가라앉으며 작아진다 (화면을 가리지 않게)
         b.fade = (b.fade || 0) + dt;
         b.mesh.scale.setScalar(Math.max(.01, 1 - b.fade * 2.6));
@@ -1249,9 +1253,9 @@ const game = {
     slash(p, dir, this.players === 1 ? 0 : (p === 0 ? -.62 : .62));
     let best = null, bd = 9;
     for (const b of this.blocks) { if (b.done || b.p !== p) continue; const d = Math.abs(b.t - ts); if (d < bd) { bd = d; best = b; } }
-    if (!best || bd > GOOD_W) return;              // 근처에 블록이 없으면 헛스윙 (감점 없음)
+    if (!best || bd > winOf()[1]) return;          // 근처에 블록이 없으면 헛스윙 (감점 없음)
     if (best.dir !== 'any' && best.dir !== dir) return this.judge(best, 'wrong', dir);
-    this.judge(best, bd <= PERFECT_W ? 'perfect' : 'good', dir);
+    this.judge(best, bd <= winOf()[0] ? 'perfect' : 'good', dir);
   },
   judge(b, kind, dir) {
     b.done = true; const st = this.stats[b.p], r = P[b.p].robot && this.mode === 'robot' ? P[b.p].robot : null;
@@ -1477,7 +1481,7 @@ $$('[data-hand]').forEach(b => b.addEventListener('click', () => {
   const i = +b.dataset.hand; settings.players[i].hand = b.dataset.h; applyHand(i); music.sfxUi(); renderSlots();
   toast(`${i + 1}P: ${HAND_KO[b.dataset.h]} — ${settings.profiles[b.dataset.h] ? '저장된 보정을 불러왔어요' : '아직 보정이 없어요. [보정하고 시작]을 눌러 주세요'}`);
 }));
-$('#btnKeyboard').addEventListener('click', () => { music.sfxUi(); openReady('keyboard'); });
+// (키보드 연습 버튼은 없앰 — 모의 햄스터 시험(?mock=1)에서만 코드로 키보드 모드를 씀)
 $('#btnSettings').addEventListener('click', () => { music.sfxUi(); show('scSettings'); });
 $('#btnCheck').addEventListener('click', () => { music.sfxUi(); show('scCheck'); });
 $('#btnRecal').addEventListener('click', () => { if (game.mode === 'robot') calib.begin(connectedPlayers()); else toast('키보드 연습에는 보정이 필요 없어요.'); });
@@ -1507,12 +1511,13 @@ function renderReady() {
     ? `🐹 햄스터 모드 · ${game.players}인용 (${[0, 1].slice(0, game.players).map(i => `${i + 1}P ${HAND_KO[settings.players[i].hand]}`).join(', ')}) — 블록의 화살표 방향으로 휘두르세요. 휘두른 뒤엔 잠깐 멈추기!`
     : '⌨️ 키보드 연습 — 방향키로 베고, 마우스로 세이버를 움직여요. 스페이스 = 일시정지';
   $('#btnRecal').hidden = game.mode !== 'robot';
-  $('#diffs').innerHTML = Object.entries(DIFF).map(([k, d]) => {
+  const head = t => `<div class="lvl-h">${t}</div>`;
+  $('#diffs').innerHTML = Object.entries(DIFF).map(([k, d], idx) => (idx === 0 ? head('🌱 1단계 — 처음 해 보는 친구') : idx === 3 ? head('🔥 2단계 — 익숙해졌다면 도전') : '') + (() => {
     const bk = `${game.mode}-${game.players}p-${k}` + (game.players > 1 ? '-0' : '');
     const T = TRACKS[d.track];
     return `<div class="diff ${game.diff === k ? 'sel' : ''}" data-k="${k}"><div class="dn">${d.emoji} ${d.name}</div><div class="ds">${d.sub}</div>
       <div class="db">🎵 ${T.title} · ${T.bpm} BPM · ${Math.round(T.len)}초</div><div class="dd">${d.desc}</div><div class="dr">🏆 최고 ${(best[bk] || 0).toLocaleString()}점</div></div>`;
-  }).join('');
+  })()).join('');
   $$('#diffs .diff').forEach(el => el.addEventListener('click', () => { game.diff = el.dataset.k; LS.set('hsaber.diff', game.diff); music.sfxUi(); renderReady(); }));
   music.preload(Object.values(DIFF).map(d => d.track).filter(k => k === DIFF[game.diff].track));   // 고른 곡 미리 불러오기
 }
@@ -1696,6 +1701,6 @@ addEventListener('pointerdown', () => { music.ensure(); music.ctx.resume().then(
 if (!('serial' in navigator) && !MOCK) $('#noSerial').hidden = false;
 $('#calSens').value = settings.sens; $('#calSensV').textContent = settings.sens.toFixed(2) + ' g';
 renderSlots();
-window.__app = { HamsterS, MockHamster, P, game, settings, calib, music };   // 디버깅용
+window.__app = { HamsterS, MockHamster, P, game, settings, calib, music, DIFF, TRACKS, makeChart };   // 디버깅용
 </script>
 </body>
