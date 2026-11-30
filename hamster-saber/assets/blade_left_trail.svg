@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>ahs_blade_left_trail_v01</title>
+<defs>
+ <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="196" y1="842" x2="839" y2="151">
+  <stop stop-color="#12eaff" stop-opacity="0"/><stop offset=".24" stop-color="#12eaff" stop-opacity=".28"/>
+  <stop offset=".67" stop-color="#55f9ff" stop-opacity=".67"/><stop offset=".94" stop-color="#12eaff" stop-opacity=".86"/><stop offset="1" stop-color="#eaffff" stop-opacity=".92"/>
+ </linearGradient>
+ <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="206" y1="820" x2="802" y2="150">
+  <stop stop-color="#12eaff" stop-opacity="0"/><stop offset=".28" stop-color="#12eaff" stop-opacity=".75"/><stop offset=".74" stop-color="#55f9ff"/><stop offset="1" stop-color="#eaffff"/>
+ </linearGradient>
+ <filter id="wide" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="26"/></filter>
+ <filter id="near" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+<path d="M202 826 C182 502 394 255 812 147 C654 236 448 386 312 623 Q240 741 202 826Z" fill="url(#ribbon)" filter="url(#wide)"/>
+<path d="M202 826 C182 502 394 255 812 147 C654 236 448 386 312 623 Q240 741 202 826Z" fill="url(#ribbon)"/>
+<g fill="none" stroke-linecap="round">
+ <path d="M208 817 C191 509 395 255 803 150" stroke="url(#edge)" stroke-width="39" filter="url(#near)"/>
+ <path d="M208 817 C191 509 395 255 803 150" stroke="url(#edge)" stroke-width="15"/>
+ <path d="M241 635 C296 412 479 236 803 150" stroke="url(#edge)" stroke-width="5"/>
+ <path d="M273 707 C362 478 534 320 710 240" stroke="url(#edge)" stroke-width="4" opacity=".57"/>
+ <path d="M412 355 Q573 219 802 151" stroke="#eaffff" stroke-width="3" opacity=".72"/>
+ <path d="M650 179l37-14 M730 209l28-13 M328 422l16-22 M557 210l24-13" stroke="#55f9ff" stroke-width="4" opacity=".76"/>
+</g>
+</svg>
