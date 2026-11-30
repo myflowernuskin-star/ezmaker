@@ -839,6 +839,20 @@ const TRACKS = {
   bubble:  { file: 'ahs_music_bubble_race_122_v01',     title: '버블 레이스', bpm: 122, start: 3.934426, end: 31.475410, len: 39.344262 },
   star:    { file: 'ahs_music_star_dash_128_v01',       title: '별빛 대시',   bpm: 128, start: 3.75,     end: 30,        len: 37.5 },
   rocket:  { file: 'ahs_music_rocket_carnival_136_v01', title: '로켓 카니발', bpm: 136, start: 3.529412, end: 28.235294, len: 35.294118 },
+  // 스테이지 7~12 곡. MP3 5곡은 박자 정보가 없어서 브라우저에서 직접 분석(박 추적 + 직선 맞춤, 오차 6~26ms)
+  //  beat0 = 0번 마디 첫 박 시각, sections = [마디, 구간] (소리 크기로 나눈 구간: 조용한 도입 = warmup, 작게 줄어드는 곳 = breakdown)
+  funky:   { file: 'ahs_music_funky_paws_112_v01',      title: '펑키 파우즈',        bpm: 112, start: 4.285714, end: 38.571429, len: 42.857143,
+             sections: [[2, 'warmup'], [6, 'drop_a'], [10, 'breakdown'], [12, 'drop_b'], [18, 'outro']] },
+  agroove: { file: 'ahs_music_arcade_groove', ext: '.mp3', title: '아케이드 그루브', bpm: 117.994, beat0: 1.6698, len: 67.9,
+             sections: [[1, 'warmup'], [5, 'drop_a'], [13, 'breakdown'], [15, 'drop_b'], [23, 'breakdown'], [25, 'drop_b'], [30, 'outro']] },
+  parade:  { file: 'ahs_music_parade_of_champions', ext: '.mp3', title: '챔피언 퍼레이드', bpm: 124.304, beat0: 1.3867, len: 67.4,
+             sections: [[1, 'warmup'], [5, 'drop_a'], [13, 'breakdown'], [15, 'drop_b'], [23, 'breakdown'], [25, 'drop_b'], [32, 'outro']] },
+  sunny:   { file: 'ahs_music_sunny_groove', ext: '.mp3', title: '써니 그루브',      bpm: 130.04, beat0: 0.5788, len: 68.3,
+             sections: [[1, 'warmup'], [10, 'drop_a'], [23, 'breakdown'], [25, 'drop_b'], [34, 'outro']] },
+  levelup: { file: 'ahs_music_level_up_fanfare', ext: '.mp3', title: '레벨 업 팡파레', bpm: 134.058, beat0: 0.6821, len: 66.5,
+             sections: [[1, 'warmup'], [5, 'drop_a'], [13, 'breakdown'], [15, 'drop_b'], [23, 'breakdown'], [25, 'drop_b'], [34, 'outro']] },
+  hifive:  { file: 'ahs_music_arcade_high_five', ext: '.mp3', title: '아케이드 하이파이브', bpm: 144.218, beat0: 1.5436, len: 68.3,
+             sections: [[1, 'warmup'], [8, 'drop_a'], [16, 'breakdown'], [18, 'drop_b'], [28, 'breakdown'], [30, 'drop_b'], [38, 'outro']] },
   lounge:  { file: 'ahs_music_happy_lobby_110_v02',     title: '햄스터 놀이터', bpm: 110, len: 34.909091 },
   victory: { file: 'ahs_music_victory_pulse_120_v01',   title: '승리의 펄스',   bpm: 120, len: 8 }
 };
@@ -850,7 +864,7 @@ class Music {
     this.ensure(); const tr = TRACKS[key];
     if (tr.buf || tr.failed) return tr.buf || null;
     if (!tr.loading) tr.loading = (async () => {
-      try { const res = await fetch(`assets/music/${tr.file}.wav`); if (!res.ok) throw new Error(res.status); tr.buf = await this.ctx.decodeAudioData(await res.arrayBuffer()); }
+      try { const res = await fetch(`assets/music/${tr.file}${tr.ext || '.wav'}`); if (!res.ok) throw new Error(res.status); tr.buf = await this.ctx.decodeAudioData(await res.arrayBuffer()); }
       catch (e) { tr.failed = true; console.warn('음원을 불러오지 못해 합성 비트로 대신합니다:', tr.file); }
     })();
     await tr.loading; return tr.buf || null;
@@ -1185,6 +1199,27 @@ const DIFF = {
         desc: '가장 빠른 곡(136 BPM)! 간격 약 0.66초. 끝까지 버티면 챔피언!',
         plan: { warmup: { every: 2, dirs: 'all' }, drop_a: { every: 1.5, dirs: 'all' }, breakdown: { every: 2, dirs: 'all', anyP: .3 }, drop_b: { every: 1.5, dirs: 'all', dbl: .25 } } }
 };
+// 스테이지 7~12 — 리듬은 박자에 딱 맞추고, 블록은 조금 쉽게 (간격 2박 이상, 아무 방향 블록 섞기, 숨 돌리는 구간은 4박)
+Object.assign(DIFF, {
+  s7:  { name: '스테이지 7', sub: '★ 펑키 파우즈', track: 'funky', speed: 8, win: [.11, .25], emoji: '🐾',
+         desc: '펑키한 리듬에 맞춰 ← → 좌우로! 블록 간격 약 1.07초.',
+         plan: { warmup: { every: 4, dirs: 'any' }, drop_a: { every: 2, dirs: 'lr', anyP: .2 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'lr', anyP: .15 } } },
+  s8:  { name: '스테이지 8', sub: '★ 아케이드 그루브', track: 'agroove', speed: 8, win: [.11, .25], emoji: '🕹️',
+         desc: '좌우 위주에 가끔 위·아래. 1분 넘게 이어지는 긴 곡! 간격 약 1초.',
+         plan: { warmup: { every: 4, dirs: 'any' }, drop_a: { every: 2, dirs: 'lr', anyP: .2 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .35 } } },
+  s9:  { name: '스테이지 9', sub: '★★ 챔피언 퍼레이드', track: 'parade', speed: 8.5, win: [.11, .25], emoji: '🎺',
+         desc: '행진하듯 씩씩하게! 네 방향이 나오지만 아무 방향 블록도 많아요.',
+         plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'lr', anyP: .15 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .3 } } },
+  s10: { name: '스테이지 10', sub: '★★ 써니 그루브', track: 'sunny', speed: 9, win: [.1, .23], emoji: '☀️',
+         desc: '조용한 앞부분은 아무 방향으로 몸풀기, 신나는 부분부터 네 방향!',
+         plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'all', anyP: .25 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .2 } } },
+  s11: { name: '스테이지 11', sub: '★★★ 레벨 업 팡파레', track: 'levelup', speed: 9.5, win: [.1, .23], emoji: '🎉',
+         desc: '팡파레에 맞춰 네 방향 패턴! 블록 간격 약 0.9초.',
+         plan: { warmup: { every: 2, dirs: 'lr' }, drop_a: { every: 2, dirs: 'all', anyP: .15 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .1 } } },
+  s12: { name: '스테이지 12', sub: '★★★ 아케이드 하이파이브', track: 'hifive', speed: 10, win: [.1, .22], emoji: '🙌',
+         desc: '가장 빠른 곡(144 BPM)이지만 블록은 2박마다(약 0.83초). 끝까지 하이파이브!',
+         plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'all', anyP: .15 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .1, dbl: .1 } } }
+});
 const OLD_DIFF = { easy: 's2', normal: 's4', hard: 's6', easy1: 's1', easy2: 's1', easy3: 's2', normal1: 's4', normal2: 's5',
                    l1a: 's1', l1b: 's2', l1c: 's3', l2a: 's4', l2b: 's5', l2c: 's6' };   // 예전 저장값 바꾸기
 const winOf = () => DIFF[game.diff].win;   // [완벽, 좋아] 판정 범위
@@ -1196,11 +1231,13 @@ const PATTERNS = {
 };
 function makeChart(key, players) {
   const d = DIFF[key], tr = TRACKS[d.track], spb = 60 / tr.bpm;
-  const startBeat = Math.round(tr.start / spb), endBeat = Math.round(tr.end / spb);   // 곡의 블록 구간(워밍업 ~ 마무리 전)
+  const b0t = tr.beat0 || 0, secs = tr.sections || SONG_SECTIONS;                     // 0번 마디 첫 박 시각, 곡 구간
+  const startBeat = tr.start != null ? Math.round((tr.start - b0t) / spb) : secs[0][0] * 4;
+  const endBeat = tr.end != null ? Math.round((tr.end - b0t) / spb) : secs[secs.length - 1][0] * 4;   // 블록 구간(워밍업 ~ 마무리 전)
   const rnd = mulberry32([...key].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + players * 100);
   const notes = []; let last = -99, idx = 0;
-  for (let si = 0; si < SONG_SECTIONS.length - 1; si++) {
-    const [bar0, name] = SONG_SECTIONS[si], bar1 = SONG_SECTIONS[si + 1][0], sp = d.plan[name];
+  for (let si = 0; si < secs.length - 1; si++) {
+    const [bar0, name] = secs[si], bar1 = secs[si + 1][0], sp = d.plan[name];
     if (!sp) continue;
     const b0 = Math.max(startBeat, bar0 * 4), b1 = Math.min(endBeat, bar1 * 4);
     let pat = null, pi = 0;
@@ -1209,7 +1246,7 @@ function makeChart(key, players) {
       if ((pi % 4) === 0 || !pat) { const lib = PATTERNS[sp.dirs] || PATTERNS.all; pat = lib[Math.floor(rnd() * lib.length)]; pi = 0; }
       let dir = sp.dirs === 'any' || rnd() < (sp.anyP || 0) ? 'any' : pat[pi % pat.length]; pi++;
       const who = players === 1 ? [0] : (rnd() < (sp.dbl || 0) ? [0, 1] : [idx % 2]);
-      for (const p of who) notes.push({ t: beat * spb, p, dir, r: rnd() });
+      for (const p of who) notes.push({ t: b0t + beat * spb, p, dir, r: rnd() });
       last = beat; idx++;
     }
   }
@@ -1230,7 +1267,7 @@ const game = {
     this.running = true; this.starting = false;
     show(null); $('#hud').hidden = false; $('#hudP1').hidden = this.players < 2;
     const D = DIFF[this.diff], T = TRACKS[this.chart.track];
-    $('#hudTitle').textContent = `${D.emoji} ${D.name} · 🎵 ${T.title} · ${T.bpm} BPM · ${this.mode === 'robot' ? '🐹 햄스터' : '⌨️ 키보드'}`;
+    $('#hudTitle').textContent = `${D.emoji} ${D.name} · 🎵 ${T.title} · ${Math.round(T.bpm)} BPM · ${this.mode === 'robot' ? '🐹 햄스터' : '⌨️ 키보드'}`;
     for (const i of [0, 1]) sabers[i].g.visible = i < this.players;
     setBackdrop(this.players > 1 ? 'duo' : 'solo'); this.lastCd = null;
     for (const i of [0, 1]) { const r = P[i].robot; if (r && i < this.players) r.setLed(COLORS[i].rgb); }
@@ -1534,11 +1571,11 @@ function renderReady() {
     : '⌨️ 키보드 연습 — 방향키로 베고, 마우스로 세이버를 움직여요. 스페이스 = 일시정지';
   $('#btnRecal').hidden = game.mode !== 'robot';
   const head = t => `<div class="lvl-h">${t}</div>`;
-  $('#diffs').innerHTML = Object.entries(DIFF).map(([k, d], idx) => (idx === 0 ? head('🎵 스테이지 1~3 — 리듬 익히기') : idx === 3 ? head('🔥 스테이지 4~6 — 빠른 비트 도전') : '') + (() => {
+  $('#diffs').innerHTML = Object.entries(DIFF).map(([k, d], idx) => (idx === 0 ? head('🎵 스테이지 1~3 — 리듬 익히기') : idx === 3 ? head('🔥 스테이지 4~6 — 빠른 비트 도전') : idx === 6 ? head('🎶 스테이지 7~12 — 신나는 노래 (블록은 조금 쉽게)') : '') + (() => {
     const bk = `${game.mode}-${game.players}p-${k}` + (game.players > 1 ? '-0' : '');
     const T = TRACKS[d.track];
     return `<div class="diff ${game.diff === k ? 'sel' : ''}" data-k="${k}"><div class="dn">${d.emoji} ${d.name}</div><div class="ds">${d.sub}</div>
-      <div class="db">🎵 ${T.title} · ${T.bpm} BPM · ${Math.round(T.len)}초</div><div class="dd">${d.desc}</div><div class="dr">🏆 최고 ${(best[bk] || 0).toLocaleString()}점</div></div>`;
+      <div class="db">🎵 ${T.title} · ${Math.round(T.bpm)} BPM · ${Math.round(T.len)}초</div><div class="dd">${d.desc}</div><div class="dr">🏆 최고 ${(best[bk] || 0).toLocaleString()}점</div></div>`;
   })()).join('');
   $$('#diffs .diff').forEach(el => el.addEventListener('click', () => { game.diff = el.dataset.k; LS.set('hsaber.diff', game.diff); music.sfxUi(); renderReady(); }));
   music.preload(Object.values(DIFF).map(d => d.track).filter(k => k === DIFF[game.diff].track));   // 고른 곡 미리 불러오기
