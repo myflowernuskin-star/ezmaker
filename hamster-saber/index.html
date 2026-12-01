@@ -1020,7 +1020,7 @@ for (let i = 0; i < 16; i++) {
 const portal = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex('fx_portal'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .9, fog: false }));
 portal.position.set(0, 1.45, -66); portal.scale.set(9, 9, 1); scene.add(portal);
 // 타격 구간 표시
-const hitFrame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.8, 1.5)), new THREE.LineBasicMaterial({ color: 0xffd278, transparent: true, opacity: .22 }));
+const hitFrame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.8, 1.5)), new THREE.LineBasicMaterial({ color: 0xffd278, transparent: true, opacity: .242 }));
 hitFrame.position.set(0, 1.42, Z_HIT); scene.add(hitFrame);
 
 // --- 블록: 어두운 금속 상자 + 네온 모서리 + 흰 방향 표시 (가이드의 createNeonBlock 방식) ---
@@ -1747,7 +1747,7 @@ function loop(now) {
     if (game.running) { sabers[i].base.set(game.players === 1 ? 0 : (i === 0 ? -.85 : .85), game.players === 1 ? .38 : .5, 1.75); sabers[i].update(src.roll, src.pitch, dt); }
   }
   for (let k = effects.length - 1; k >= 0; k--) { const e = effects[k]; e.t += dt; if (e.t >= e.life) { e.kill(); effects.splice(k, 1); } else e.upd(dt); }
-  hitFrame.material.opacity = game.running ? .3 : .12;
+  hitFrame.material.opacity = game.running ? .33 : .132;   // 타격 경계선 (10% 진하게: .3→.33)
   calib.tick();
   if (now - uiT > 150) { uiT = now; if (curScreen === 'scCheck') updateCheck(); if (curScreen === 'scSettings') updateAxisLive(); if (curScreen === 'scStart') renderSlots(); updateDebug(); updateMock(); }
   renderer.render(scene, camera);
