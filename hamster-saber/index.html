@@ -840,16 +840,22 @@ if (navigator.serial) navigator.serial.addEventListener('disconnect', e => {
    ===================================================================== */
 const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am F C G (MIDI)
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-// 게임 곡 6개: 드라이브 '게임 배경음악' 폴더 (곡마다 20마디 = 카운트인 2 · 워밍업 4 · 드롭A 4 · 브레이크다운 2 · 드롭B 4 · 마무리 4)
-// start = 첫 블록 시각(워밍업 시작), end = 마무리 구간 시작(이후 블록 없음), len = 음악 길이(잔향 제외) — 곡 JSON 값 그대로
+// 스테이지 1~6 곡: 드라이브에 올린 MP3 6곡. 박자 정보가 없어서 브라우저에서 직접 분석(박 추적 + 직선 맞춤, 오차 5~17ms)
+//  beat0 = 0번 마디 첫 박 시각, sections = [마디, 구간] (소리 크기로 나눔: 조용한 도입 = warmup, 작아지는 곳 = breakdown)
 // 대기 화면 곡(햄스터 놀이터)은 tools/compose_happy.cjs로 만든 곡, 결과 화면 곡은 오리지널 음악 팩
 const TRACKS = {
-  jelly:   { file: 'ahs_music_jelly_hop_110_v01',       title: '젤리 점프',   bpm: 110, start: 4.363636, end: 34.909091, len: 43.636364 },
-  popcorn: { file: 'ahs_music_popcorn_party_114_v01',   title: '팝콘 파티',   bpm: 114, start: 4.210526, end: 33.684211, len: 42.105263 },
-  rainbow: { file: 'ahs_music_rainbow_train_118_v01',   title: '무지개 기차', bpm: 118, start: 4.067797, end: 32.542373, len: 40.677966 },
-  bubble:  { file: 'ahs_music_bubble_race_122_v01',     title: '버블 레이스', bpm: 122, start: 3.934426, end: 31.475410, len: 39.344262 },
-  star:    { file: 'ahs_music_star_dash_128_v01',       title: '별빛 대시',   bpm: 128, start: 3.75,     end: 30,        len: 37.5 },
-  rocket:  { file: 'ahs_music_rocket_carnival_136_v01', title: '로켓 카니발', bpm: 136, start: 3.529412, end: 28.235294, len: 35.294118 },
+  whoopee: { file: 'ahs_music_arcade_whoopee', ext: '.mp3', title: '아케이드 후피', bpm: 110.704, beat0: 0.944, len: 67.4,
+             sections: [[1, 'warmup'], [3, 'drop_a'], [10, 'breakdown'], [11, 'drop_b'], [18, 'breakdown'], [19, 'drop_b'], [27, 'outro']] },
+  highlow: { file: 'ahs_music_arcade_highs_and_lows', ext: '.mp3', title: '하이 앤 로우', bpm: 118.682, beat0: 1.2066, len: 67.9,
+             sections: [[1, 'warmup'], [7, 'drop_a'], [14, 'breakdown'], [16, 'drop_b'], [28, 'breakdown'], [30, 'drop_b'], [32, 'outro']] },
+  roller:  { file: 'ahs_music_roller_rink_rush', ext: '.mp3', title: '롤러장 러시', bpm: 125.224, beat0: 0.957, len: 67.8,
+             sections: [[1, 'warmup'], [9, 'drop_a'], [15, 'breakdown'], [17, 'drop_b'], [25, 'breakdown'], [26, 'drop_b'], [33, 'outro']] },
+  groove2: { file: 'ahs_music_arcade_groove_2', ext: '.mp3', title: '아케이드 그루브 2', bpm: 85.492, beat0: 0.2381, len: 68.3,
+             sections: [[1, 'warmup'], [6, 'drop_a'], [15, 'breakdown'], [17, 'drop_b'], [22, 'outro']] },
+  reset:   { file: 'ahs_music_arcade_reset', ext: '.mp3', title: '아케이드 리셋', bpm: 140.655, beat0: 1.4552, len: 67.8,
+             sections: [[1, 'warmup'], [4, 'drop_a'], [12, 'breakdown'], [14, 'drop_b'], [22, 'breakdown'], [24, 'drop_b'], [36, 'outro']] },
+  finale:  { file: 'ahs_music_arcade_grand_finale', ext: '.mp3', title: '그랜드 피날레', bpm: 138.48, beat0: 0.1104, len: 67.5,
+             sections: [[2, 'warmup'], [5, 'drop_a'], [18, 'breakdown'], [20, 'drop_b'], [34, 'outro']] },
   // 스테이지 7~12 곡. MP3 5곡은 박자 정보가 없어서 브라우저에서 직접 분석(박 추적 + 직선 맞춤, 오차 6~26ms)
   //  beat0 = 0번 마디 첫 박 시각, sections = [마디, 구간] (소리 크기로 나눈 구간: 조용한 도입 = warmup, 작게 줄어드는 곳 = breakdown)
   funky:   { file: 'ahs_music_funky_paws_112_v01',      title: '펑키 파우즈',        bpm: 112, start: 4.285714, end: 38.571429, len: 42.857143,
@@ -1186,28 +1192,28 @@ addEventListener('resize', resize); resize();
 /* =====================================================================
    7. 게임
    ===================================================================== */
-// 초등학교 고학년용 비트세이버 스테이지 6개 — 곡의 구간에 맞춰 블록이 바뀐다.
+// 초등학교 고학년용 비트세이버 스테이지 1~6 — 곡의 구간에 맞춰 블록이 바뀐다.
 //  plan[구간] = { every: 블록 간격(박), dirs: 'any'|'lr'|'all', anyP: 아무 방향 블록 비율, dbl: 2인용 동시 블록 비율 }
-//  워밍업은 몸풀기, 드롭A·B는 신나는 방향 패턴(←→, ↑↓, ↻), 브레이크다운은 숨 돌리기(아무 방향)
+//  워밍업은 몸풀기, 드롭A·B는 신나는 방향 패턴(←→, ↑↓, ↻), 브레이크다운은 숨 돌리기
 //  win = 판정 범위(초): 완벽 / 좋아
 const DIFF = {
-  s1: { name: '스테이지 1', sub: '★ 젤리 점프', track: 'jelly', speed: 8, win: [.11, .25], emoji: '🍬',
-        desc: '처음엔 아무 방향, 신나는 부분에선 ← → 좌우로! 블록 간격 약 1.1초.',
-        plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'lr' }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'lr', anyP: .1 } } },
-  s2: { name: '스테이지 2', sub: '★★ 팝콘 파티', track: 'popcorn', speed: 8.5, win: [.11, .25], emoji: '🍿',
-        desc: '위·아래도 나와요. ↑↓ 패턴을 리듬에 맞춰 톡톡! 간격 약 1.05초.',
+  t1: { name: '스테이지 1', sub: '★ 아케이드 후피', track: 'whoopee', speed: 8, win: [.11, .25], emoji: '🎈',
+        desc: '처음엔 아무 방향, 신나는 부분에선 ← → 좌우로! 블록 간격 약 1.08초.',
+        plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'lr', anyP: .1 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'lr', anyP: .1 } } },
+  t2: { name: '스테이지 2', sub: '★★ 하이 앤 로우', track: 'highlow', speed: 8.5, win: [.11, .25], emoji: '🎢',
+        desc: '조용한 앞부분에서 좌우 연습, 신나는 부분부터 네 방향! 간격 약 1초.',
         plan: { warmup: { every: 2, dirs: 'lr' }, drop_a: { every: 2, dirs: 'all', anyP: .1 }, breakdown: { every: 2, dirs: 'any' }, drop_b: { every: 2, dirs: 'all' } } },
-  s3: { name: '스테이지 3', sub: '★★★ 무지개 기차', track: 'rainbow', speed: 9.5, win: [.1, .23], emoji: '🌈',
-        desc: '마지막 신나는 부분에서 블록이 빨라져요(약 0.76초). 기차처럼 칙칙폭폭!',
+  t3: { name: '스테이지 3', sub: '★★★ 롤러장 러시', track: 'roller', speed: 9.5, win: [.1, .23], emoji: '🛼',
+        desc: '뒷부분 신나는 구간에서 블록이 빨라져요(약 0.72초). 롤러스케이트처럼 쭉쭉!',
         plan: { warmup: { every: 2, dirs: 'all', anyP: .2 }, drop_a: { every: 2, dirs: 'all' }, breakdown: { every: 2, dirs: 'any' }, drop_b: { every: 1.5, dirs: 'all', dbl: .1 } } },
-  s4: { name: '스테이지 4', sub: '★★★★ 버블 레이스', track: 'bubble', speed: 10, win: [.1, .22], emoji: '🫧',
-        desc: '두 번의 신나는 부분 모두 빠르게(약 0.74초). 네 방향 빙글빙글 ↻ 패턴!',
-        plan: { warmup: { every: 2, dirs: 'all', anyP: .1 }, drop_a: { every: 1.5, dirs: 'all' }, breakdown: { every: 2, dirs: 'any' }, drop_b: { every: 1.5, dirs: 'all', dbl: .15 } } },
-  s5: { name: '스테이지 5', sub: '★★★★★ 별빛 대시', track: 'star', speed: 11, win: [.09, .21], emoji: '⭐',
-        desc: '숨 돌리는 부분에도 방향 블록이 나와요. 간격 약 0.7초.',
+  t4: { name: '스테이지 4', sub: '★★★★ 아케이드 그루브 2', track: 'groove2', speed: 10, win: [.1, .22], emoji: '👾',
+        desc: '느긋한 곡이지만 신나는 부분은 한 박마다 블록(약 0.7초)! 박자를 잘 들어요.',
+        plan: { warmup: { every: 2, dirs: 'all', anyP: .1 }, drop_a: { every: 1, dirs: 'all' }, breakdown: { every: 2, dirs: 'any' }, drop_b: { every: 1, dirs: 'all', dbl: .15 } } },
+  t5: { name: '스테이지 5', sub: '★★★★★ 아케이드 리셋', track: 'reset', speed: 11, win: [.09, .21], emoji: '🔄',
+        desc: '빠른 곡(141 BPM)! 신나는 부분 간격 약 0.64초. 숨 돌리는 부분에도 방향 블록이 나와요.',
         plan: { warmup: { every: 2, dirs: 'all' }, drop_a: { every: 1.5, dirs: 'all' }, breakdown: { every: 2, dirs: 'all', anyP: .5 }, drop_b: { every: 1.5, dirs: 'all', dbl: .2 } } },
-  s6: { name: '스테이지 6', sub: '👑 로켓 카니발', track: 'rocket', speed: 12, win: [.09, .2], emoji: '🚀',
-        desc: '가장 빠른 곡(136 BPM)! 간격 약 0.66초. 끝까지 버티면 챔피언!',
+  t6: { name: '스테이지 6', sub: '👑 그랜드 피날레', track: 'finale', speed: 12, win: [.09, .2], emoji: '🏆',
+        desc: '마지막 무대! 간격 약 0.65초로 끝까지 이어져요. 버티면 챔피언!',
         plan: { warmup: { every: 2, dirs: 'all' }, drop_a: { every: 1.5, dirs: 'all' }, breakdown: { every: 2, dirs: 'all', anyP: .3 }, drop_b: { every: 1.5, dirs: 'all', dbl: .25 } } }
 };
 // 스테이지 7~12 — 리듬은 박자에 딱 맞추고, 블록은 조금 쉽게 (간격 2박 이상, 아무 방향 블록 섞기, 숨 돌리는 구간은 4박)
@@ -1231,8 +1237,9 @@ Object.assign(DIFF, {
          desc: '가장 빠른 곡(144 BPM)이지만 블록은 2박마다(약 0.83초). 끝까지 하이파이브!',
          plan: { warmup: { every: 2, dirs: 'any' }, drop_a: { every: 2, dirs: 'all', anyP: .15 }, breakdown: { every: 4, dirs: 'any' }, drop_b: { every: 2, dirs: 'all', anyP: .1, dbl: .1 } } }
 });
-const OLD_DIFF = { easy: 's2', normal: 's4', hard: 's6', easy1: 's1', easy2: 's1', easy3: 's2', normal1: 's4', normal2: 's5',
-                   l1a: 's1', l1b: 's2', l1c: 's3', l2a: 's4', l2b: 's5', l2c: 's6' };   // 예전 저장값 바꾸기
+const OLD_DIFF = { easy: 't2', normal: 't4', hard: 't6', easy1: 't1', easy2: 't1', easy3: 't2', normal1: 't4', normal2: 't5',
+                   l1a: 't1', l1b: 't2', l1c: 't3', l2a: 't4', l2b: 't5', l2c: 't6',
+                   s1: 't1', s2: 't2', s3: 't3', s4: 't4', s5: 't5', s6: 't6' };   // 예전 저장값 바꾸기
 const winOf = () => DIFF[game.diff].win;   // [완벽, 좋아] 판정 범위
 // 방향 패턴: 같은 패턴을 반복해서 리듬을 익히게 한다
 const PATTERNS = {
@@ -1265,7 +1272,7 @@ function makeChart(key, players) {
 }
 const newStats = () => ({ score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0, wrong: 0 });
 const game = {
-  running: false, paused: false, mode: 'keyboard', players: 1, diff: (k => DIFF[k] ? k : (OLD_DIFF[k] || 's1'))(LS.get('hsaber.diff', 's1')),
+  running: false, paused: false, mode: 'keyboard', players: 1, diff: (k => DIFF[k] ? k : (OLD_DIFF[k] || 't1'))(LS.get('hsaber.diff', 't1')),
   blocks: [], next: 0, chart: null, stats: [newStats(), newStats()], lastTapAct: 0,
 
   async start() {
