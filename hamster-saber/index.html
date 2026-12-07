@@ -139,6 +139,7 @@ input[type=range]{accent-color:var(--cyan);height:28px}
 .res-top{display:flex;align-items:center;justify-content:center;gap:28px}
 .grade-badge{width:150px;height:150px;filter:drop-shadow(0 0 18px rgba(255,210,120,.45));animation:pop .6s cubic-bezier(.3,1.6,.5,1) both}
 @keyframes pop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
+.beat-test{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}
 .badges{display:flex;justify-content:center;gap:22px;margin:4px 0 6px}
 .badges div{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:17px;font-weight:800;color:var(--gold)}
 .badges img{width:84px;height:84px;filter:drop-shadow(0 0 12px rgba(255,210,120,.4))}
@@ -284,6 +285,9 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
       <label class="chk"><input type="checkbox" id="setBeep"> 로봇 버저로 효과음 내기</label>
       <div class="sens-row">음악 크기 <input type="range" id="setMusic" min="0" max="1" step="0.05"></div>
       <div class="sens-row">효과음 크기 <input type="range" id="setSfx" min="0" max="1" step="0.05"></div>
+      <div class="sens-row">소리 박자 <input type="range" id="setAud" min="-100" max="300" step="5"><b id="setAudV" style="min-width:70px"></b></div>
+      <p class="muted small" style="margin:0 0 6px">블루투스 스피커·프로젝터처럼 소리가 늦게 나오면 숫자를 올려요. <b>박자 테스트</b>로 자동으로 맞출 수 있어요.</p>
+      <div class="beat-test"><button class="b3 sm orange" id="btnBeatTest">🥁 박자 테스트</button><button class="b3 sm green" id="btnBeatTap" hidden>👏 탁! (스페이스)</button><span id="beatMsg" class="muted small"></span></div>
       <label class="chk" style="margin-top:8px"><input type="checkbox" id="setFlow"> 흐름 제어(RTS/CTS) 사용 <span class="muted small">— 연결이 멈추면 꺼 보세요</span></label>
     </div>
   </div>
@@ -649,7 +653,7 @@ class MockHamster {
 const AXIS_ROWS = [['좌우', '오른쪽이 +'], ['위아래', '위쪽이 +'], ['앞뒤', '내 쪽이 +']];
 const defaultAxes = () => [{ src: 1, inv: false }, { src: 0, inv: true }, { src: 2, inv: true }];
 const saved = LS.get('hsaber.cfg', {});
-const settings = Object.assign({ sens: 1.0, mode: 'axis', latency: 60, lenient: true, tapPause: true, robotBeep: true, music: 0.8, sfx: 0.7, flow: true }, saved);
+const settings = Object.assign({ sens: 1.0, mode: 'axis', latency: 60, lenient: true, audioOffset: 0, tapPause: true, robotBeep: true, music: 0.8, sfx: 0.7, flow: true }, saved);
 settings.players = [0, 1].map(i => Object.assign({ axes: defaultAxes(), G: null, tpl: null }, (saved.players || [])[i] || {}));
 if (settings.v !== 3) { settings.mode = 'axis'; settings.v = 3; }
 settings.profiles = settings.profiles || {};                   // 손별 보정: { left: {axes,G,tpl,at}, right: {...} }
@@ -950,7 +954,10 @@ class Music {
   }
   setVol() { if (!this.ctx) return; this.mus.gain.value = settings.music * 0.9; this.fx.gain.value = settings.sfx; }
   stop() { clearInterval(this.timer); this.playing = false; if (this.src) { try { this.src.stop(); } catch (e) { } this.src = null; } }
-  time() { return this.ctx && this.t0 != null ? this.ctx.currentTime - this.t0 : -99; }
+  // 지금 '귀에 들리는' 곡 위치(초). 소리 장치 지연(outputLatency·baseLatency)과 설정의 '소리 박자' 보정을 뺀다
+  outLat() { const c = this.ctx; return c ? (c.outputLatency || 0) + (c.baseLatency || 0) + (settings.audioOffset || 0) / 1000 : 0; }
+  time() { return this.ctx && this.t0 != null ? this.ctx.currentTime - this.t0 - this.outLat() : -99; }
+  ctxAt(songT) { return this.t0 + songT; }   // 곡 위치 songT 가 재생되는 오디오 시계 시각 (효과음을 박자에 맞출 때)
   length() { return this.lenSec || 0; }
   pause() { this.ctx && this.ctx.suspend(); }
   resume() { this.ctx && this.ctx.resume(); }
@@ -993,7 +1000,7 @@ class Music {
     lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, w); lp.frequency.exponentialRampToValueAtTime(220, w + dur); this._env(g, w, .42, dur); o.connect(lp).connect(g).connect(this.mus); o.start(w); o.stop(w + dur + .02); }
   arp(w, f, dur) { const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.type = 'square'; o.frequency.value = f; this._env(g, w, .07, dur); o.connect(g).connect(this.mus); o.start(w); o.stop(w + dur + .02); }
   // 효과음
-  sfxHit(perfect) { this.ensure(); const w = this.ctx.currentTime; this._noise(w, .09, 'highpass', 3000, perfect ? .6 : .4, this.fx);
+  sfxHit(perfect, at) { this.ensure(); const w = Math.max(this.ctx.currentTime, at || 0); this._noise(w, .09, 'highpass', 3000, perfect ? .6 : .4, this.fx);
     const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(perfect ? 1400 : 1000, w); o.frequency.exponentialRampToValueAtTime(perfect ? 2400 : 1500, w + .08); this._env(g, w, .25, .12); o.connect(g).connect(this.fx); o.start(w); o.stop(w + .14); }
   sfxMiss() { this.ensure(); const w = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sawtooth';
     o.frequency.setValueAtTime(180, w); o.frequency.exponentialRampToValueAtTime(70, w + .2); this._env(g, w, .22, .22); o.connect(g).connect(this.fx); o.start(w); o.stop(w + .25); }
@@ -1338,7 +1345,7 @@ function makeChart(key, players) {
       last = beat; idx++;
     }
   }
-  return { notes, bpm: tr.bpm, speed: d.speed, track: d.track };
+  return { notes, bpm: tr.bpm, speed: d.speed, track: d.track, b0: b0t, spb };
 }
 const newStats = () => ({ score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0, wrong: 0 });
 const game = {
@@ -1392,6 +1399,10 @@ const game = {
       $('#hudMsg').innerHTML = cd === 'ready' ? '준비!' : cd ? `<img src="assets/ui_countdown_${cd}.svg" alt="${cd}">` : '';
     }
     if (t > L + .6 && !this.ended) this.finish();
+    // 박자 맥박: 박마다 타격선·터널이 번쩍 (마디 첫 박은 더 크게)
+    const bt = (t - ch.b0) / ch.spb;
+    if (t > 0 && bt > -.1) { const bi = Math.round(bt), ph = (t - (ch.b0 + bi * ch.spb)); this.pulse = ph >= -.01 ? Math.exp(-Math.max(0, ph) * 9) * (((bi % 4) + 4) % 4 === 0 ? 1 : .6) : 0; }
+    else this.pulse = 0;
   },
   onSwing(p, dir, tPerf, offset = 0, info) {
     if (!this.running || this.paused || p >= this.players) return;
@@ -1413,7 +1424,7 @@ const game = {
       st.score += (kind === 'perfect' ? 100 : 60) * mult; st.combo++; st.maxCombo = Math.max(st.maxCombo, st.combo); st[kind]++;
       b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three, kind === 'perfect', b.dir);
       if (st.combo > 0 && st.combo % 10 === 0) comboFx(b.p);
-      music.sfxHit(kind === 'perfect');
+      music.sfxHit(kind === 'perfect', music.ctxAt(b.t));   // 박자보다 일찍 베면 효과음을 박자에 맞춰 낸다
       popup(kind === 'perfect' ? '완벽!' : '좋아!', kind === 'perfect' ? 'pf' : 'gd', x, y);
       if (r && settings.robotBeep) r.beep(880, 80);
       if (r) { r.setLed([255, 255, 255]); setTimeout(() => game.running && r.setLed(COLORS[b.p].rgb), 90); }
@@ -1683,6 +1694,7 @@ function loadSettingsUI() {
   $('#setSens').value = settings.sens; $('#setSensV').textContent = settings.sens.toFixed(2) + ' g';
   $$('input[name=mode]').forEach(r => r.checked = r.value === settings.mode);
   $('#setLat').value = settings.latency; $('#setLatV').textContent = settings.latency + ' ms';
+  $('#setAud').value = settings.audioOffset; $('#setAudV').textContent = settings.audioOffset + ' ms';
   $('#setLenient').checked = settings.lenient; $('#setTap').checked = settings.tapPause; $('#setBeep').checked = settings.robotBeep;
   $('#setMusic').value = settings.music; $('#setSfx').value = settings.sfx; $('#setFlow').checked = settings.flow;
   $('#axisGrid').innerHTML = [0, 1].map(p => `<div>
@@ -1703,6 +1715,37 @@ function loadSettingsUI() {
 }
 $('#setSens').addEventListener('input', e => { settings.sens = +e.target.value; $('#setSensV').textContent = settings.sens.toFixed(2) + ' g'; });
 $('#setLat').addEventListener('input', e => { settings.latency = +e.target.value; $('#setLatV').textContent = settings.latency + ' ms'; });
+$('#setAud').addEventListener('input', e => { settings.audioOffset = +e.target.value; $('#setAudV').textContent = settings.audioOffset + ' ms'; });
+// 박자 테스트: 0.6초 간격 '틱' 12번 → 들리는 순간 탁! 누르기 → 늦게 들리는 만큼 '소리 박자' 자동 설정
+const beatTest = {
+  run() {
+    music.ensure(); music.ctx.resume(); const C = music.ctx, gap = .6, n = 12, w0 = C.currentTime + .8;
+    for (let k = 0; k < n; k++) music.click(w0 + k * gap, k % 4 === 0 ? 1 : .7);
+    const devLat = ((C.outputLatency || 0) + (C.baseLatency || 0)) * 1000;
+    this.expect = Array.from({ length: n }, (_, k) => performance.now() + (w0 + k * gap - C.currentTime) * 1000 + devLat);
+    this.taps = []; this.active = true;
+    $('#btnBeatTest').disabled = true; $('#btnBeatTap').hidden = false;
+    $('#beatMsg').textContent = '틱 소리에 맞춰 탁! (12번)';
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.done(), (n * gap + 1.4) * 1000);
+  },
+  tap() {
+    if (!this.active) return; const now = performance.now();
+    let best = null; for (const e of this.expect) if (best == null || Math.abs(now - e) < Math.abs(now - best)) best = e;
+    if (Math.abs(now - best) < 280) this.taps.push(now - best);
+    $('#beatMsg').textContent = `탁! ${this.taps.length}번`;
+  },
+  done() {
+    this.active = false; $('#btnBeatTest').disabled = false; $('#btnBeatTap').hidden = true;
+    const d = this.taps.slice(2).sort((a, b) => a - b);   // 처음 두 번은 연습
+    if (d.length < 5) { $('#beatMsg').textContent = '탁 누른 횟수가 적어요. 다시 해 보세요.'; return; }
+    const med = d[Math.floor(d.length / 2)], v = clamp(Math.round(med / 5) * 5, -100, 300);
+    settings.audioOffset = v; $('#setAud').value = v; $('#setAudV').textContent = v + ' ms';
+    $('#beatMsg').textContent = `✔ 소리 박자 ${v} ms로 맞췄어요 (저장하고 돌아가기를 누르세요)`;
+  }
+};
+$('#btnBeatTest').addEventListener('click', () => beatTest.run());
+$('#btnBeatTap').addEventListener('pointerdown', e => { e.preventDefault(); beatTest.tap(); });
+addEventListener('keydown', e => { if (beatTest.active && e.key === ' ') { e.preventDefault(); beatTest.tap(); } }, true);
 $$('input[name=mode]').forEach(r => r.addEventListener('change', () => { if (r.checked) settings.mode = r.value; }));
 $('#setTap').addEventListener('change', e => settings.tapPause = e.target.checked);
 $('#setLenient').addEventListener('change', e => settings.lenient = e.target.checked);
@@ -1845,7 +1888,11 @@ function loop(now) {
     if (game.running) { sabers[i].base.set(game.players === 1 ? 0 : (i === 0 ? -.85 : .85), game.players === 1 ? .38 : .5, 1.75); sabers[i].update(src.roll, src.pitch, dt); }
   }
   for (let k = effects.length - 1; k >= 0; k--) { const e = effects[k]; e.t += dt; if (e.t >= e.life) { e.kill(); effects.splice(k, 1); } else e.upd(dt); }
-  hitFrame.material.opacity = game.running ? .33 : .132;   // 타격 경계선 (10% 진하게: .3→.33)
+  const pulse = game.running && !game.paused ? (game.pulse || 0) : 0;
+  hitFrame.material.opacity = game.running ? .33 + .45 * pulse : .132;   // 타격 경계선 (10% 진하게: .3→.33) + 박자 맥박
+  hitFrame.scale.setScalar(1 + .04 * pulse);
+  for (const f of frames) f.material.opacity = .5 + .4 * pulse;
+  portal.scale.setScalar(9 * (1 + .08 * pulse));
   calib.tick();
   if (now - uiT > 150) { uiT = now; if (curScreen === 'scCheck') updateCheck(); if (curScreen === 'scSettings') updateAxisLive(); if (curScreen === 'scStart') renderSlots(); updateDebug(); updateMock(); }
   renderer.render(scene, camera);
