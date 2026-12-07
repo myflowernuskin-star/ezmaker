@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs>
+    <linearGradient id="rim" x2=".82" y2="1"><stop stop-color="#f4f7ff"/><stop offset=".26" stop-color="#9bffc2"/><stop offset=".61" stop-color="#22a57d"/><stop offset="1" stop-color="#0c332e"/></linearGradient>
+    <linearGradient id="face" x2=".5" y2="1"><stop stop-color="#0c332e"/><stop offset=".68" stop-color="#071225"/><stop offset="1" stop-color="#040814"/></linearGradient>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="15" x2="0" y2="48"><stop stop-color="#fff"/><stop offset="1" stop-color="#9bffc2"/></linearGradient>
+    <radialGradient id="light"><stop stop-color="#9bffc2" stop-opacity=".37"/><stop offset=".56" stop-color="#22a57d" stop-opacity=".12"/><stop offset="1" stop-color="#22a57d" stop-opacity="0"/></radialGradient>
+    </defs><rect x="0" y="0" width="64" height="64" rx="18" fill="url(#light)"/>
+        <path d="M17 5h30l12 12v30L47 59H17L5 47V17z" fill="#0c332e" stroke="#22a57d" stroke-width="2"/>
+        <path d="M17 7h30l10 10v27L45 56H18L7 45V18z" fill="url(#face)" stroke="url(#rim)" stroke-width="1.4"/>
+        <path d="m10 20 11-10h25m8 33-10 10H18" fill="none" stroke="#9bffc2" stroke-opacity=".46"/>
+        <path d="M18 12h9m10 40h9" fill="none" stroke="#9bffc2" stroke-linecap="round" stroke-opacity=".61"/>
+        <g fill="none" stroke="#22a57d" stroke-opacity=".35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="12"/><circle cx="32" cy="32" r="4"/><path d="M32 15v7m0 20v7M15 32h7m20 0h7"/></g>
+        <g fill="none" stroke="url(#mark)" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="12"/><circle cx="32" cy="32" r="4"/><path d="M32 15v7m0 20v7M15 32h7m20 0h7"/></g></svg>

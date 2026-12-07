@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 햄스터 비트 슬래시 — 햄스터S AI 체험</title>
 <link rel="icon" href="assets/logo_emblem.svg">
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
 <style>
 /* ===== 디자인 색상 (디자인 리소스 가이드 기준) ===== */
 :root{
@@ -29,11 +29,13 @@ p,li,label,td,th{font-size:19px;line-height:1.55}
 .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;z-index:10;overflow:auto;
   background-size:cover;background-position:center}
 .screen.on{display:flex}
-#scStart,#scReady{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.55)),url(assets/bg_lobby.svg)}
-#scCheck,#scSettings{background-image:linear-gradient(rgba(5,9,23,.25),rgba(5,9,23,.6)),url(assets/bg_space.svg)}
-#scCalib{background-image:linear-gradient(rgba(5,9,23,.2),rgba(5,9,23,.55)),url(assets/bg_training.svg)}
-#scResult{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.5)),url(assets/bg_results.svg)}
+#scStart,#scReady{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.55)),url(assets/ahbs117/bg/midnight_city.webp)}
+#scCheck,#scSettings{background-image:linear-gradient(rgba(5,9,23,.25),rgba(5,9,23,.6)),url(assets/ahbs117/bg/quartz_field.webp)}
+#scCalib{background-image:linear-gradient(rgba(5,9,23,.2),rgba(5,9,23,.55)),url(assets/ahbs117/bg/training_dock.webp)}
+#scResult{background-image:linear-gradient(rgba(5,9,23,.15),rgba(5,9,23,.5)),url(assets/ahbs117/bg/victory_skyline.webp)}
 #scPause{background:rgba(5,9,23,.72)}
+.ping{position:fixed;width:180px;height:180px;z-index:60;pointer-events:none;mix-blend-mode:screen;
+  background:url(assets/ahbs117/motion/connection_ping.png) 0 0/400% 400% no-repeat}
 
 /* 큰 판넬: 모서리가 잘린 유리 판넬 + 시안 테두리선 */
 .card{position:relative;background:var(--panel);padding:30px 40px;width:100%;max-width:1080px;margin:auto;
@@ -135,6 +137,11 @@ input[type=range]{accent-color:var(--cyan);height:28px}
 .grade{width:230px;height:120px;display:flex;align-items:center;justify-content:center;font-size:92px;font-weight:900;line-height:1;
   background:url(assets/frame_gold.svg) center/100% 100% no-repeat;text-shadow:0 0 30px currentColor}
 .res-top{display:flex;align-items:center;justify-content:center;gap:28px}
+.grade-badge{width:150px;height:150px;filter:drop-shadow(0 0 18px rgba(255,210,120,.45));animation:pop .6s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes pop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
+.badges{display:flex;justify-content:center;gap:22px;margin:4px 0 6px}
+.badges div{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:17px;font-weight:800;color:var(--gold)}
+.badges img{width:84px;height:84px;filter:drop-shadow(0 0 12px rgba(255,210,120,.4))}
 .res-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
 .res-grid div{background:url(assets/frame_steel.svg) center/100% 100% no-repeat;padding:16px 10px;text-align:center}
 .res-grid b{display:block;font-size:32px}
@@ -214,7 +221,7 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
     <div class="hud-p p0" id="hudP0"><div class="hud-name">1P · 시안 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
     <div class="hud-mid"><div class="hm-t" id="hudTitle">보통 · 110 BPM</div><div class="prog"><i id="hudProg"></i></div></div>
     <div class="hud-p p1" id="hudP1" hidden><div class="hud-name">2P · 마젠타 세이버</div><div class="hud-score">0</div><div class="hud-sub">콤보 0 · ×1</div><div class="hud-ai"></div></div>
-    <button class="b3 gray hud-pause" id="btnPause"><img class="ic" src="assets/icon_pause.svg" alt=""> 일시정지</button>
+    <button class="b3 gray hud-pause" id="btnPause"><img class="ic" src="assets/ahbs117/ui/pause.svg" alt=""> 일시정지</button>
   </div>
   <div id="hudCombo"></div>
   <div id="hudMsg"></div>
@@ -233,16 +240,16 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
       <div class="slot p0"><div class="slot-h"><span class="dot red"></span> <span class="cy">1P · 시안 세이버</span></div>
         <div class="slot-s" id="slotS0">연결 안 됨</div>
         <div class="hand-row">쥐는 손 <button class="b3 sm gray" data-hand="0" data-h="left">✋ 왼손</button><button class="b3 sm gray" data-hand="0" data-h="right">🤚 오른손</button> <span class="hand-st" id="handSt0"></span></div>
-        <button class="b3 xl blue" id="btnConn0"><img class="ic" src="assets/icon_usb.svg" alt=""> 햄스터 연결</button></div>
+        <button class="b3 xl blue" id="btnConn0"><img class="ic" src="assets/ahbs117/ui/usb.svg" alt=""> 햄스터 연결</button></div>
       <div class="slot p1"><div class="slot-h"><span class="dot blue"></span> <span class="mg">2P · 마젠타 세이버</span> <small>(2인용·동글 2개)</small></div>
         <div class="slot-s" id="slotS1">연결 안 됨</div>
         <div class="hand-row">쥐는 손 <button class="b3 sm gray" data-hand="1" data-h="left">✋ 왼손</button><button class="b3 sm gray" data-hand="1" data-h="right">🤚 오른손</button> <span class="hand-st" id="handSt1"></span></div>
-        <button class="b3 lg purple" id="btnConn1"><img class="ic" src="assets/icon_usb.svg" alt=""> 두 번째 햄스터 연결</button></div>
+        <button class="b3 lg purple" id="btnConn1"><img class="ic" src="assets/ahbs117/ui/usb.svg" alt=""> 두 번째 햄스터 연결</button></div>
     </div>
     <div class="grid-btns">
-      <button class="b3 xl green w3" id="btnQuick" disabled><img class="ic" src="assets/icon_play.svg" alt=""> 바로 시작</button>
-      <button class="b3 xl blue w3" id="btnPlayRobot" disabled>🎯 보정하고 시작</button>
-      <button class="b3 lg gray w3" id="btnSettings"><img class="ic" src="assets/icon_settings.svg" alt=""> 설정</button>
+      <button class="b3 xl green w3" id="btnQuick" disabled><img class="ic" src="assets/ahbs117/ui/play.svg" alt=""> 바로 시작</button>
+      <button class="b3 xl blue w3" id="btnPlayRobot" disabled><img class="ic" src="assets/ahbs117/ui/calibrate.svg" alt=""> 보정하고 시작</button>
+      <button class="b3 lg gray w3" id="btnSettings"><img class="ic" src="assets/ahbs117/ui/settings.svg" alt=""> 설정</button>
       <button class="b3 lg gray w3" id="btnCheck">🔧 로봇 점검</button>
     </div>
     <p class="muted small" style="margin:6px 0 0;text-align:center">연결이 안 되면 로보메이션 링크·엔트리 하드웨어 프로그램을 종료하세요 · F2 키: 센서 디버그 패널</p>
@@ -255,12 +262,12 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
     <h2>🔧 로봇 점검</h2>
     <p class="muted" style="margin:-6px 0 0">햄스터를 연결하면 센서값이 실시간으로 바뀌어요. LED와 소리 버튼으로 명령이 잘 전달되는지 확인하세요.</p></div></div>
   <div class="set-grid" id="chkGrid" style="margin-top:12px"></div>
-  <div class="row-btns"><button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button><button class="b3 lg purple" id="btnDbgOpen">📈 디버그 패널 (F2)</button></div>
+  <div class="row-btns"><button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/ahbs117/ui/home.svg" alt=""> 처음으로</button><button class="b3 lg purple" id="btnDbgOpen">📈 디버그 패널 (F2)</button></div>
 </div></section>
 
 <!-- ===================== 설정 ===================== -->
 <section class="screen" id="scSettings"><div class="card">
-  <div class="chars"><img class="chr float" src="assets/character_ready.webp" alt="" style="width:110px;height:110px"><h2 style="margin:0"><img class="ic" src="assets/icon_settings.svg" alt="" style="width:38px;vertical-align:middle"> 설정</h2></div>
+  <div class="chars"><img class="chr float" src="assets/character_ready.webp" alt="" style="width:110px;height:110px"><h2 style="margin:0"><img class="ic" src="assets/ahbs117/ui/settings.svg" alt="" style="width:38px;vertical-align:middle"> 설정</h2></div>
   <div class="set-grid" style="margin-top:10px">
     <div class="box">
       <h3>휘두르기 판정</h3>
@@ -272,7 +279,7 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
       <div class="sens-row">지연 보정 <input type="range" id="setLat" min="0" max="200" step="5"><b id="setLatV" style="min-width:70px"></b></div>
     </div>
     <div class="box">
-      <h3><img class="ic" src="assets/icon_sound.svg" alt="" style="width:28px;vertical-align:middle"> 게임·소리</h3>
+      <h3><img class="ic" src="assets/ahbs117/ui/audio_on.svg" alt="" style="width:28px;vertical-align:middle"> 게임·소리</h3>
       <label class="chk"><input type="checkbox" id="setTap"> 로봇을 톡 두드리면 일시정지/계속</label><br>
       <label class="chk"><input type="checkbox" id="setBeep"> 로봇 버저로 효과음 내기</label>
       <div class="sens-row">음악 크기 <input type="range" id="setMusic" min="0" max="1" step="0.05"></div>
@@ -313,28 +320,28 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
     <p class="muted" id="readyMode" style="margin:-6px 0 0"></p></div></div>
   <div class="diffs" id="diffs"></div>
   <div class="row-btns">
-    <button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button>
-    <button class="b3 lg orange" id="btnRecal">🎯 다시 보정</button>
-    <button class="b3 xl green" id="btnGo"><img class="ic" src="assets/icon_play.svg" alt=""> 게임 시작</button>
+    <button class="b3 lg gray" data-go="scStart"><img class="ic" src="assets/ahbs117/ui/home.svg" alt=""> 처음으로</button>
+    <button class="b3 lg orange" id="btnRecal"><img class="ic" src="assets/ahbs117/ui/calibrate.svg" alt=""> 다시 보정</button>
+    <button class="b3 xl green" id="btnGo"><img class="ic" src="assets/ahbs117/ui/play.svg" alt=""> 게임 시작</button>
   </div>
 </div></section>
 
 <!-- ===================== 일시정지 ===================== -->
 <section class="screen" id="scPause"><div class="card" style="max-width:680px;text-align:center">
   <img class="chr float" src="assets/character_sleep.webp" alt="" style="width:170px;height:170px;display:block;margin:0 auto">
-  <h2><img class="ic" src="assets/icon_pause.svg" alt="" style="width:36px;vertical-align:middle"> 일시정지</h2>
+  <h2><img class="ic" src="assets/ahbs117/ui/pause.svg" alt="" style="width:36px;vertical-align:middle"> 일시정지</h2>
   <p class="muted">로봇을 톡 두드리거나 아래 버튼을 누르면 계속해요.</p>
-  <div class="row-btns"><button class="b3 xl green" id="btnResume"><img class="ic" src="assets/icon_play.svg" alt=""> 계속하기</button><button class="b3 xl gray" id="btnQuit"><img class="ic" src="assets/icon_home.svg" alt=""> 그만하기</button></div>
+  <div class="row-btns"><button class="b3 xl green" id="btnResume"><img class="ic" src="assets/ahbs117/ui/play.svg" alt=""> 계속하기</button><button class="b3 xl gray" id="btnQuit"><img class="ic" src="assets/ahbs117/ui/home.svg" alt=""> 그만하기</button></div>
 </div></section>
 
 <!-- ===================== 4. 결과 화면 ===================== -->
 <section class="screen" id="scResult"><div class="card" style="text-align:center">
-  <h2 id="resTitle"><img class="ic" src="assets/icon_trophy.svg" alt="" style="width:40px;vertical-align:middle"> 결과</h2>
+  <h2 id="resTitle"><img class="ic" src="assets/ahbs117/ui/leaderboard.svg" alt="" style="width:40px;vertical-align:middle"> 결과</h2>
   <div id="resBody"></div>
   <div class="row-btns">
-    <button class="b3 xl green" id="btnAgain">🔁 다시 하기</button>
+    <button class="b3 xl green" id="btnAgain"><img class="ic" src="assets/ahbs117/ui/retry.svg" alt=""> 다시 하기</button>
     <button class="b3 lg orange" data-go="scReady">🎵 난이도 바꾸기</button>
-    <button class="b3 lg gray" id="btnHome"><img class="ic" src="assets/icon_home.svg" alt=""> 처음으로</button>
+    <button class="b3 lg gray" id="btnHome"><img class="ic" src="assets/ahbs117/ui/home.svg" alt=""> 처음으로</button>
   </div>
 </div></section>
 
@@ -350,6 +357,7 @@ select,input[type=number]{font:inherit;font-size:19px;background:#0b1328;color:v
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /* =====================================================================
    0. 유틸
@@ -782,10 +790,16 @@ async function connectPlayer(i) {
     P[i].robot = r; P[i].det.reset();
     r.setLed(COLORS[i].rgb.map(v => v * .25));
     r.beep(660, 120);
-    toast(`${i + 1}P 햄스터 연결 완료! 🎉`);
+    toast(`${i + 1}P 햄스터 연결 완료! 🎉`); pingFx($('#btnConn' + i));
   } catch (e) {
     if (e.code !== 'CANCEL') { console.error(e); alert(e.message); }
   } finally { btn.disabled = false; renderSlots(); }
+}
+// 연결 성공 표시: AHBS117 motion_connection_ping 스프라이트(4×4, 20fps)를 버튼 위에서 한 번 재생
+function pingFx(el) {
+  const r = el.getBoundingClientRect(), d = document.createElement('div'); d.className = 'ping';
+  d.style.left = (r.left + r.width / 2 - 90) + 'px'; d.style.top = (r.top + r.height / 2 - 90) + 'px'; document.body.appendChild(d);
+  let f = 0; const id = setInterval(() => { if (++f >= 16) { clearInterval(id); d.remove(); return; } d.style.backgroundPosition = `${(f % 4) / 3 * 100}% ${Math.floor(f / 4) / 3 * 100}%`; }, 50);
 }
 function renderSlots() {
   for (const i of [0, 1]) {
@@ -793,10 +807,10 @@ function renderSlots() {
     if (r && r.connected) {
       const s = r.sensor;
       el.innerHTML = `<b>✅ 연결됨</b> · 배터리 <b>${s ? s.battery : '—'}</b> · 신호 <b>${s ? s.signal + ' dBm' : '—'}</b> · <span class="mono">${r.address}</span>`;
-      b.textContent = '❌ 연결 해제'; b.classList.remove('blue', 'purple'); b.classList.add('red');
+      b.innerHTML = '<img class="ic" src="assets/ahbs117/ui/connect.svg" alt=""> 연결 해제'; b.classList.remove('blue', 'purple'); b.classList.add('red');
     } else {
       el.textContent = '연결 안 됨';
-      b.textContent = i === 0 ? '🐹 햄스터 연결' : '🐹 두 번째 햄스터 연결';
+      b.innerHTML = '<img class="ic" src="assets/ahbs117/ui/usb.svg" alt=""> ' + (i === 0 ? '햄스터 연결' : '두 번째 햄스터 연결');
       b.classList.remove('red'); b.classList.add(i === 0 ? 'blue' : 'purple');
     }
   }
@@ -1003,14 +1017,18 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 6, 5)
 
 // --- 이미지 텍스처 (한 번만 불러와서 재사용) ---
 const texLoader = new THREE.TextureLoader(), texCache = {};
-function tex(name) {
+function tex(name) {   // 'fx_portal' → assets/fx_portal.svg,  'ahbs117/fx/spark_cyan.png' → 그대로
   if (texCache[name]) return texCache[name];
-  const t = texLoader.load(`assets/${name}.svg`); t.colorSpace = THREE.SRGBColorSpace;
+  const t = texLoader.load(name.includes('/') ? `assets/${name}` : `assets/${name}.svg`); t.colorSpace = THREE.SRGBColorSpace;
   return (texCache[name] = t);
 }
-const BG = { idle: tex('bg_space'), solo: tex('bg_tunnel'), duo: tex('bg_arena') };
-scene.background = BG.idle;
-function setBackdrop(kind) { scene.background = BG[kind] || BG.idle; }
+// 배경: AHBS117 디자인 팩 (1920×1080 WebP) — 스테이지마다 다른 무대, 2인 대결은 라이벌 아레나
+const BGP = n => `ahbs117/bg/${n}.webp`;
+const BG = { idle: BGP('midnight_city'), duo: BGP('rival_arena') };
+const STAGE_BG = { t1: 'prism_tunnel', t2: 'solar_gate', t3: 'quartz_field', t4: 'midnight_city', t5: 'prism_tunnel', t6: 'finale_hyperloop',
+  s7: 'solar_gate', s8: 'quartz_field', s9: 'midnight_city', s10: 'solar_gate', s11: 'prism_tunnel', s12: 'finale_hyperloop' };
+scene.background = tex(BG.idle);
+function setBackdrop(kind, diff) { scene.background = tex(kind === 'solo' ? BGP(STAGE_BG[diff] || 'prism_tunnel') : (BG[kind] || BG.idle)); }
 
 const Z_HIT = 1.0;          // 타격 지점
 // 바닥: 시안 격자 텍스처가 앞으로 흘러온다
@@ -1064,8 +1082,26 @@ function blockMats(p) {
     glow: new THREE.SpriteMaterial({ map: tex('tex_radial_glow'), color: c, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending })
   });
 }
+// --- AHBS117 3D 모델(GLB): 방향 노트 블록·에너지 검. 불러오기 전/실패 시엔 아래 기본 도형을 그대로 쓴다 ---
+const gltfLoader = new GLTFLoader(), MODELS = {};
+const NOTE_SCALE = BLOCK / 1.06;   // 노트 모델 크기 1.06 → 블록 크기(0.5)에 맞춤
+function loadModel(key, path) {
+  gltfLoader.load(`assets/ahbs117/${path}`, g => { MODELS[key] = g.scene; }, undefined, e => console.warn('모델을 불러오지 못했어요', path, e));
+}
+for (const [p, c] of [[0, 'cyan'], [1, 'pink']]) {
+  for (const d of ['up', 'down', 'left', 'right']) loadModel(`note${p}_${d}`, `note/${c}_${d}.glb`);
+  loadModel(`saber${p}`, `saber/pulse_${c}.glb`);
+}
+loadModel('note_any', 'note/dot.glb');
+function noteModel(p, dir) { const m = MODELS[dir === 'any' ? 'note_any' : `note${p}_${dir}`]; return m ? m.clone(true) : null; }
+
 function makeBlock(p, dir) {
-  const m = blockMats(p), g = new THREE.Group();
+  const m = blockMats(p), g = new THREE.Group(), model = noteModel(p, dir);
+  if (model) {   // 디자인 노트 블록 + 플레이어 색 빛무리
+    model.scale.setScalar(NOTE_SCALE); g.add(model);
+    const glow = new THREE.Sprite(m.glow); glow.scale.set(BLOCK * 2.2, BLOCK * 2.2, 1); glow.position.z = -.2; g.add(glow);
+    return g;
+  }
   g.add(new THREE.Mesh(boxGeo, m.body));
   g.add(new THREE.LineSegments(edgeGeo, m.edge));
   const glow = new THREE.Sprite(m.glow); glow.scale.set(BLOCK * 2.2, BLOCK * 2.2, 1); glow.position.z = -.05; g.add(glow);
@@ -1093,6 +1129,14 @@ function makeSaber(p) {
   const halo = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 1.26, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .14, blending: THREE.AdditiveBlending, depthWrite: false }));
   halo.position.y = .9;
   g.add(hilt, ring, core, aura, halo);
+  // 디자인 에너지 검(GLB)이 준비되면 기본 도형 대신 사용 (손잡이 아래 -0.27 ~ 칼끝 1.94 → 길이 1.5에 맞춤)
+  let tries = 0;
+  const useModel = () => {
+    const mdl = MODELS['saber' + p]; if (!mdl) return ++tries < 100 && setTimeout(useModel, 300);
+    const s = mdl.clone(true), k = 1.5 / 2.21; s.scale.setScalar(k); s.position.y = .27 * k;
+    hilt.visible = ring.visible = core.visible = aura.visible = false; halo.material.opacity = .1; g.add(s);
+  };
+  useModel();
   const ghostGeo = new THREE.CylinderGeometry(.075, .085, 1.24, 10);
   const o = { g, p, kx: 0, kz: 0, px: 0, pz: 0, gt: 0, base: new THREE.Vector3(0, .5, 2.15),
     kick(dir) {
@@ -1133,6 +1177,18 @@ function fxSprite(name, pos, { size = 1, grow = 1.6, life = .4, spin = 0, color,
     kill() { scene.remove(s); m.dispose(); } });
   return s;
 }
+// 스프라이트 시트 재생 (AHBS117 07_MOTION: 4×4칸, 16프레임, 한 번 재생)
+function motionSprite(name, pos, { size = 1.2, fps = 24, additive = true } = {}) {
+  const base = tex(`ahbs117/motion/${name}.png`), t = base.clone();
+  if (base.image) t.needsUpdate = true; else return;   // 아직 그림이 안 왔으면 이번엔 건너뜀
+  t.repeat.set(.25, .25); t.offset.set(0, .75);
+  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+  const s = new THREE.Sprite(m); s.position.copy(pos); s.scale.set(size, size, 1); scene.add(s);
+  effects.push({ life: 16 / fps, t: 0,
+    upd() { const f = Math.min(15, Math.floor(this.t * fps)); t.offset.set((f % 4) * .25, .75 - Math.floor(f / 4) * .25); },
+    kill() { scene.remove(s); m.dispose(); t.dispose(); } });
+}
+const FX = n => `ahbs117/fx/${n}.png`;
 function burst(pos, color) {
   const n = 36, g = new THREE.BufferGeometry(), a = new Float32Array(n * 3), v = [];
   for (let i = 0; i < n; i++) { a.set([pos.x, pos.y, pos.z], i * 3); const d = new THREE.Vector3(Math.random() - .5, Math.random() - .3, Math.random() - .5).normalize().multiplyScalar(2 + Math.random() * 3); v.push(d); }
@@ -1142,22 +1198,29 @@ function burst(pos, color) {
   effects.push({ life: .6, t: 0, upd(dt) { const arr = g.attributes.position.array; for (let i = 0; i < n; i++) { v[i].y -= 6 * dt; arr[i * 3] += v[i].x * dt; arr[i * 3 + 1] += v[i].y * dt; arr[i * 3 + 2] += v[i].z * dt; } g.attributes.position.needsUpdate = true; m.opacity = 1 - this.t / this.life; },
     kill() { scene.remove(pts); g.dispose(); m.dispose(); } });
 }
-function splitBlock(block, p, dir, color, perfect) {
+function splitBlock(block, p, dir, color, perfect, noteDir) {
   const pos = block.position.clone();
   const horiz = dir === 'left' || dir === 'right' || dir === 'any';
   const geo = horiz ? halfGeoH : halfGeoV, mats = blockMats(p);
+  const model = noteModel(p, noteDir || dir);
   for (const s of [-1, 1]) {
-    const h = new THREE.Group(); h.add(new THREE.Mesh(geo, mats.body)); h.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.edge));
+    let h;
+    if (model) {   // 디자인 노트 모델을 반으로 납작하게 눌러 두 조각처럼 보이게
+      h = new THREE.Group(); const half = s < 0 ? model : model.clone(true);
+      half.scale.set(NOTE_SCALE * (horiz ? 1 : .5), NOTE_SCALE * (horiz ? .5 : 1), NOTE_SCALE); h.add(half);
+    } else { h = new THREE.Group(); h.add(new THREE.Mesh(geo, mats.body)); h.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.edge)); }
     h.position.copy(pos);
     if (horiz) h.position.y += s * BLOCK / 4; else h.position.x += s * BLOCK / 4;
     const vel = horiz ? new THREE.Vector3((dir === 'left' ? -1.5 : 1.5), s * 2.4, 1) : new THREE.Vector3(s * 2.4, dir === 'up' ? 1.5 : -1.5, 1);
     scene.add(h);
     effects.push({ life: .6, t: 0, upd(dt) { h.position.addScaledVector(vel, dt); vel.y -= 5 * dt; h.rotation.x += dt * 5 * s; h.rotation.z += dt * 4 * s; h.scale.setScalar(Math.max(.01, 1 - this.t / this.life)); },
-      kill() { scene.remove(h); h.children[1].geometry.dispose(); } });
+      kill() { scene.remove(h); if (!model) h.children[1].geometry.dispose(); } });
   }
-  // 타격 링(왼쪽=시안, 오른쪽=마젠타) · 완벽이면 금색 크리티컬
-  fxSprite(p === 0 ? 'fx_hit_left' : 'fx_hit_right', pos, { size: .7, grow: 2.4, life: .38, spin: 2 });
-  if (perfect) fxSprite('fx_critical', pos, { size: .9, grow: 2.2, life: .45, spin: -1.5 });
+  // 타격 불꽃(1P 시안·2P 분홍) + 판정 링(완벽=초록 링·파동, 좋아=파랑 링) + 순간 섬광
+  fxSprite(FX(p === 0 ? 'spark_cyan' : 'spark_pink'), pos, { size: 1.1, grow: 1.9, life: .42, spin: 1.5 });
+  fxSprite(FX('impact_flash'), pos, { size: .6, grow: 1.8, life: .22 });
+  if (perfect) { fxSprite(FX('perfect_ring'), pos, { size: .8, grow: 2.2, life: .42 }); motionSprite('perfect_pulse', pos, { size: 1.6 }); }
+  else fxSprite(FX('good_ring'), pos, { size: .7, grow: 2, life: .38 });
   // 파편 조각
   for (let i = 0; i < 4; i++) {
     const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 2;
@@ -1165,8 +1228,15 @@ function splitBlock(block, p, dir, color, perfect) {
   }
   burst(pos, color);
 }
-function missFx(pos) { fxSprite('fx_miss', pos, { size: .6, grow: 1.5, life: .45 }); }
-function comboFx(p) { fxSprite('fx_shockwave', new THREE.Vector3(game.players === 1 ? 0 : (p === 0 ? -.62 : .62), 1.42, Z_HIT), { size: 1.2, grow: 3.2, life: .55 }); }
+function missFx(pos) { fxSprite(FX('miss_smoke'), pos, { size: .8, grow: 1.6, life: .5, startOp: .9 }); motionSprite('miss_dissolve', pos, { size: 1, additive: false }); }
+function comboFx(p) {
+  const at = new THREE.Vector3(game.players === 1 ? 0 : (p === 0 ? -.62 : .62), 1.42, Z_HIT);
+  fxSprite('fx_shockwave', at, { size: 1.2, grow: 3.2, life: .55 });
+  motionSprite('combo_ignition', at.clone().setY(2.1), { size: 1.4 });
+}
+// 효과 그림 미리 불러오기 (첫 타격 때 끊기지 않게)
+['spark_cyan', 'spark_pink', 'impact_flash', 'perfect_ring', 'good_ring', 'miss_smoke'].forEach(n => tex(FX(n)));
+['perfect_pulse', 'miss_dissolve', 'combo_ignition'].forEach(n => tex(`ahbs117/motion/${n}.png`));
 // 휘두를 때 크게 남는 광선검 궤적(디자인 리소스 blade_left/right_trail)
 function trailArc(p, dir, at) {
   const m = new THREE.SpriteMaterial({ map: tex(p === 0 ? 'blade_left_trail' : 'blade_right_trail'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .95 });
@@ -1287,7 +1357,7 @@ const game = {
     const D = DIFF[this.diff], T = TRACKS[this.chart.track];
     $('#hudTitle').textContent = `${D.emoji} ${D.name} · 🎵 ${T.title} · ${Math.round(T.bpm)} BPM · ${this.mode === 'robot' ? '🐹 햄스터' : '⌨️ 키보드'}`;
     for (const i of [0, 1]) sabers[i].g.visible = i < this.players;
-    setBackdrop(this.players > 1 ? 'duo' : 'solo'); this.lastCd = null;
+    setBackdrop(this.players > 1 ? 'duo' : 'solo', this.diff); this.lastCd = null;
     for (const i of [0, 1]) { const r = P[i].robot; if (r && i < this.players) r.setLed(COLORS[i].rgb); }
     this.hud();
   },
@@ -1341,7 +1411,7 @@ const game = {
     if (kind === 'perfect' || kind === 'good') {
       const mult = 1 + Math.min(3, Math.floor(st.combo / 8));
       st.score += (kind === 'perfect' ? 100 : 60) * mult; st.combo++; st.maxCombo = Math.max(st.maxCombo, st.combo); st[kind]++;
-      b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three, kind === 'perfect');
+      b.cut = true; splitBlock(b.mesh, b.p, dir || b.dir, COLORS[b.p].three, kind === 'perfect', b.dir);
       if (st.combo > 0 && st.combo % 10 === 0) comboFx(b.p);
       music.sfxHit(kind === 'perfect');
       popup(kind === 'perfect' ? '완벽!' : '좋아!', kind === 'perfect' ? 'pf' : 'gd', x, y);
@@ -1389,6 +1459,15 @@ const GRADE_COLOR = { S: '#ffd278', A: '#ffd278', B: '#28e7fa', C: '#94a9c4' };
 const GRADE_FRAME = { S: 'frame_gold', A: 'frame_gold', B: 'frame_cyan', C: 'frame_steel' };
 const GRADE_CHAR = { S: 'character_victory', A: 'character_happy', B: 'character_ready', C: 'character_surprised' };
 const GRADE_TALK = { S: '최고예요! 완벽한 검술!', A: '아주 잘했어요!', B: '좋아요, 조금만 더!', C: '괜찮아요, 다시 도전!' };
+// 업적 배지 (AHBS117 10_REWARDS) — 조건을 채운 것만 보여 준다
+function badgesHtml(s, i) {
+  const total = s.perfect + s.good + s.miss + s.wrong, list = [];
+  if (total && s.perfect === total) list.push(['perfect_run', '전부 완벽!']);
+  else if (total && s.miss + s.wrong === 0) list.push(['full_combo', '풀 콤보']);
+  if (total && accuracy(s) >= 90) list.push(['accuracy_90', '정확도 90%']);
+  if (game.players > 1 && s.score > game.stats[1 - i].score) list.push(['battle_winner', '대결 승리']);
+  return list.length ? `<div class="badges">${list.map(([f, t]) => `<div><img src="assets/ahbs117/reward/${f}.svg" alt=""><span>${t}</span></div>`).join('')}</div>` : '';
+}
 function showResult() {
   const best = LS.get('hsaber.best', {}), key = `${game.mode}-${game.players}p-${game.diff}`;
   let html = '', anyBest = false;
@@ -1399,20 +1478,20 @@ function showResult() {
       ${game.players > 1 ? `<h3 style="color:${COLORS[i].css}">${i === 0 ? '1P 시안 세이버' : '2P 마젠타 세이버'}</h3>` : ''}
       <div class="res-top">
         <img class="chr float" src="assets/${GRADE_CHAR[g]}.webp" alt="" style="width:${game.players > 1 ? 120 : 160}px;height:${game.players > 1 ? 120 : 160}px">
-        <div class="grade" style="color:${GRADE_COLOR[g]};background-image:url(assets/${GRADE_FRAME[g]}.svg)">${g}</div>
+        <img class="grade-badge" src="assets/ahbs117/reward/rank_${g.toLowerCase()}.svg" alt="${g} 등급" title="${g} 등급">
         <div style="text-align:left"><div style="font-size:20px" class="muted">점수 · ${GRADE_TALK[g]}</div><div style="font-size:54px;font-weight:900;color:${COLORS[i].css}">${s.score.toLocaleString()}</div>
-        <div class="muted" style="font-size:19px"><img src="assets/icon_trophy.svg" alt="" style="width:24px;vertical-align:middle"> 최고 기록 ${(best[bk] || 0).toLocaleString()}점</div>${isBest ? '<div class="newbest">🎉 새 최고 기록!</div>' : ''}</div>
+        <div class="muted" style="font-size:19px"><img src="assets/ahbs117/ui/leaderboard.svg" alt="" style="width:24px;vertical-align:middle"> 최고 기록 ${(best[bk] || 0).toLocaleString()}점</div>${isBest ? '<div class="newbest">🎉 새 최고 기록!</div>' : ''}</div>
       </div>
       <div class="res-grid">
         <div><b>${acc.toFixed(1)}%</b><span>정확도</span></div><div><b>${s.maxCombo}</b><span>최대 콤보</span></div>
         <div><b class="gd">${s.perfect}</b><span>완벽</span></div><div><b class="cy">${s.good}</b><span>좋아</span></div>
         <div><b class="mg">${s.miss}</b><span>놓침</span></div><div><b style="color:#ffb0ef">${s.wrong}</b><span>방향 틀림</span></div>
         <div><b>${DIFF[game.diff].name}</b><span>난이도</span></div><div><b>${game.mode === 'robot' ? '🐹' : '⌨️'}</b><span>${game.mode === 'robot' ? '햄스터' : '키보드'}</span></div>
-      </div></div>`;
+      </div>${badgesHtml(s, i)}</div>`;
   }
   LS.set('hsaber.best', best);
-  $('#resTitle').innerHTML = `<img class="ic" src="assets/icon_trophy.svg" alt="" style="width:40px;vertical-align:middle"> ${game.players > 1 ? '결과 — 2인 대결' : '결과'}`;
-  $('#resBody').innerHTML = (anyBest ? '<img class="confetti" src="assets/fx_confetti.svg" alt="">' : '') + html;
+  $('#resTitle').innerHTML = `<img class="ic" src="assets/ahbs117/ui/leaderboard.svg" alt="" style="width:40px;vertical-align:middle"> ${game.players > 1 ? '결과 — 2인 대결' : '결과'}`;
+  $('#resBody').innerHTML = (anyBest ? '<img class="confetti" src="assets/ahbs117/fx/gold_confetti.png" alt="">' : '') + html;
   show('scResult');
 }
 

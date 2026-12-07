@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs>
+    <linearGradient id="rim" x2=".82" y2="1"><stop stop-color="#f4f7ff"/><stop offset=".26" stop-color="#ffd173"/><stop offset=".61" stop-color="#df802d"/><stop offset="1" stop-color="#3e1a1b"/></linearGradient>
+    <linearGradient id="face" x2=".5" y2="1"><stop stop-color="#3e1a1b"/><stop offset=".68" stop-color="#071225"/><stop offset="1" stop-color="#040814"/></linearGradient>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="15" x2="0" y2="48"><stop stop-color="#fff"/><stop offset="1" stop-color="#ffd173"/></linearGradient>
+    <radialGradient id="light"><stop stop-color="#ffd173" stop-opacity=".37"/><stop offset=".56" stop-color="#df802d" stop-opacity=".12"/><stop offset="1" stop-color="#df802d" stop-opacity="0"/></radialGradient>
+    </defs><circle cx="64" cy="63" r="62" fill="url(#light)"/>
+        <path d="M42 75 28 119l21-10 14 13 2-30m21-17 14 44-21-10-14 13-2-30" fill="url(#rim)" stroke="#3e1a1b" stroke-width="3"/>
+        <path d="m64 9 12 7 14 2 9 11 13 6 3 15 7 13-7 13-3 15-13 6-9 11-14 2-12 7-12-7-14-2-9-11-13-6-3-15L6 63l7-13 3-15 13-6 9-11 14-2z"
+         fill="url(#rim)" stroke="#3e1a1b" stroke-width="2"/>
+        <path d="m64 17 33 14 18 32-18 32-33 14-33-14-18-32 18-32z" fill="url(#face)" stroke="#ffd173" stroke-width="1.8"/>
+        <circle cx="64" cy="63" r="39" fill="url(#light)" stroke="#df802d" stroke-width="2"/>
+        <path d="M27 62a37 37 0 0 1 37-36m37 37a37 37 0 0 1-37 37" fill="none" stroke="#ffd173" opacity=".65" stroke-width="2"/>
+        <g fill="#ffd173"><path d="m64 19 4 5-4 5-4-5zm0 78 4 5-4 5-4-5z"/><circle cx="22" cy="63" r="2"/><circle cx="106" cy="63" r="2"/></g>
+        <g transform="translate(16 15) scale(1.5)" fill="none" stroke="#df802d" stroke-opacity=".35" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="m21 33 7 8 16-19m-22 7 6-6m7 17 7-7"/><circle cx="32" cy="32" r="16"/></g>
+        <g transform="translate(16 15) scale(1.5)" fill="none" stroke="url(#mark)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21 33 7 8 16-19m-22 7 6-6m7 17 7-7"/><circle cx="32" cy="32" r="16"/></g></svg>
