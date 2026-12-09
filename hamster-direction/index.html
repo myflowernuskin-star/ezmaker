@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>햄스터S 방향 테스트 — AI 햄스터 비트 슬래시</title>
-<link rel="icon" href="../hamster-saber/assets/logo_emblem.svg">
+<link rel="icon" href="../hs-554zcjza/assets/logo_emblem.svg">
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
 <style>
 :root{--bg:#050917;--cyan:#28e7fa;--mag:#f14ddd;--gold:#ffd278;--violet:#9778ff;--text:#e8f7ff;--muted:#94a9c4;--ok:#3ddc97;--bad:#ff6b8a;
   --panel:linear-gradient(135deg,rgba(49,64,87,.94),rgba(17,27,48,.95) 45%,rgba(5,9,23,.97))}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;color:var(--text);font-family:'Pretendard','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif;
-  background:#050917 url(../hamster-saber/assets/bg_space.svg) center/cover fixed}
+  background:#050917 url(../hs-554zcjza/assets/bg_space.svg) center/cover fixed}
 [hidden]{display:none !important}
 h1{font-size:32px;margin:0} h2{font-size:28px;margin:0 0 8px;color:var(--cyan)} h3{font-size:22px;margin:0 0 8px}
 p,li,label,td,th{font-size:18px;line-height:1.55}
@@ -32,23 +32,23 @@ main{display:grid;grid-template-columns:420px 1fr;gap:18px;padding:18px;max-widt
 .left{display:flex;flex-direction:column;gap:18px}
 
 /* 버튼 (게임과 같은 네온 프레임) */
-.b3{--f:url(../hamster-saber/assets/frame_cyan.svg);--glow:rgba(40,231,250,.5);--edge:#08304a;font:inherit;font-weight:800;font-size:19px;color:var(--text);border:0;cursor:pointer;
+.b3{--f:url(../hs-554zcjza/assets/frame_cyan.svg);--glow:rgba(40,231,250,.5);--edge:#08304a;font:inherit;font-weight:800;font-size:19px;color:var(--text);border:0;cursor:pointer;
   padding:13px 28px;background:var(--f) center/100% 100% no-repeat;filter:drop-shadow(0 5px 0 var(--edge)) drop-shadow(0 0 8px var(--glow));
   display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transition:transform .07s,filter .15s}
 .b3:hover{filter:drop-shadow(0 5px 0 var(--edge)) drop-shadow(0 0 16px var(--glow)) brightness(1.15)}
 .b3:active{transform:translateY(4px);filter:drop-shadow(0 1px 0 var(--edge))}
-.b3:disabled{--f:url(../hamster-saber/assets/frame_dim.svg);--glow:transparent;color:#7c99b6;cursor:not-allowed;transform:none}
-.b3.gold{--f:url(../hamster-saber/assets/frame_gold.svg);--glow:rgba(255,210,120,.5);--edge:#4a3410}
-.b3.mag{--f:url(../hamster-saber/assets/frame_magenta.svg);--glow:rgba(241,77,221,.5);--edge:#45123f}
-.b3.steel{--f:url(../hamster-saber/assets/frame_steel.svg);--glow:rgba(143,166,196,.3);--edge:#1a2335}
+.b3:disabled{--f:url(../hs-554zcjza/assets/frame_dim.svg);--glow:transparent;color:#7c99b6;cursor:not-allowed;transform:none}
+.b3.gold{--f:url(../hs-554zcjza/assets/frame_gold.svg);--glow:rgba(255,210,120,.5);--edge:#4a3410}
+.b3.mag{--f:url(../hs-554zcjza/assets/frame_magenta.svg);--glow:rgba(241,77,221,.5);--edge:#45123f}
+.b3.steel{--f:url(../hs-554zcjza/assets/frame_steel.svg);--glow:rgba(143,166,196,.3);--edge:#1a2335}
 .b3.lg{font-size:23px;padding:17px 36px}
 .b3 .ic{width:1.3em;height:1.3em}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 
 /* 탭 */
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.tab{font:inherit;font-size:19px;font-weight:800;color:var(--muted);background:url(../hamster-saber/assets/frame_steel.svg) center/100% 100% no-repeat;border:0;padding:12px 24px;cursor:pointer}
-.tab.on{color:var(--text);background-image:url(../hamster-saber/assets/frame_cyan.svg);filter:drop-shadow(0 0 10px rgba(40,231,250,.5))}
+.tab{font:inherit;font-size:19px;font-weight:800;color:var(--muted);background:url(../hs-554zcjza/assets/frame_steel.svg) center/100% 100% no-repeat;border:0;padding:12px 24px;cursor:pointer}
+.tab.on{color:var(--text);background-image:url(../hs-554zcjza/assets/frame_cyan.svg);filter:drop-shadow(0 0 10px rgba(40,231,250,.5))}
 .pane{display:none} .pane.on{display:block}
 
 /* 3D 자세 보기 */
@@ -63,9 +63,9 @@ main{display:grid;grid-template-columns:420px 1fr;gap:18px;padding:18px;max-widt
 
 /* 자세 단계 */
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0}
-.step{background:url(../hamster-saber/assets/frame_steel.svg) center/100% 100% no-repeat;padding:16px 22px;text-align:center}
-.step.now{background-image:url(../hamster-saber/assets/frame_gold.svg);filter:drop-shadow(0 0 12px rgba(255,210,120,.5))}
-.step.done{background-image:url(../hamster-saber/assets/frame_cyan.svg)}
+.step{background:url(../hs-554zcjza/assets/frame_steel.svg) center/100% 100% no-repeat;padding:16px 22px;text-align:center}
+.step.now{background-image:url(../hs-554zcjza/assets/frame_gold.svg);filter:drop-shadow(0 0 12px rgba(255,210,120,.5))}
+.step.done{background-image:url(../hs-554zcjza/assets/frame_cyan.svg)}
 .step .pic{font-size:46px;line-height:1.2}
 .step .nm{font-size:20px;font-weight:800}
 .step .st{font-size:15px;color:var(--muted);min-height:20px}
@@ -96,7 +96,7 @@ table.t th{color:var(--muted);font-weight:600}
 textarea{width:100%;height:260px;background:#0b1328;color:var(--text);border:2px solid #485c78;font:15px ui-monospace,Consolas,monospace;padding:10px}
 select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2px solid #485c78;padding:6px 10px}
 .chk{display:inline-flex;align-items:center;gap:8px;cursor:pointer} .chk input{width:20px;height:20px;accent-color:var(--cyan)}
-#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(30px);opacity:0;z-index:50;background:url(../hamster-saber/assets/frame_gold.svg) center/100% 100% no-repeat;
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(30px);opacity:0;z-index:50;background:url(../hs-554zcjza/assets/frame_gold.svg) center/100% 100% no-repeat;
   padding:18px 40px;font-size:19px;font-weight:700;transition:all .25s;white-space:pre-line;text-align:center;max-width:90vw}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #mockPanel{position:fixed;left:12px;bottom:12px;z-index:30;background:rgba(20,12,40,.94);border:2px solid var(--violet);padding:10px 14px;font-size:15px;max-width:440px}
@@ -107,11 +107,11 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
 </head>
 <body>
 <header>
-  <img class="logo" src="../hamster-saber/assets/logo_emblem.svg" alt="">
+  <img class="logo" src="../hs-554zcjza/assets/logo_emblem.svg" alt="">
   <div><h1>🧭 햄스터S 방향 테스트</h1><div class="muted small">햄스터를 손에 쥐고, 내가 원하는 방향이 제대로 인식되는지 확인해요</div></div>
   <div class="sp"></div>
   <div class="stat" id="stat">연결 안 됨</div>
-  <button class="b3 lg" id="btnConn"><img class="ic" src="../hamster-saber/assets/icon_usb.svg" alt=""> 햄스터 연결</button>
+  <button class="b3 lg" id="btnConn"><img class="ic" src="../hs-554zcjza/assets/icon_usb.svg" alt=""> 햄스터 연결</button>
 </header>
 
 <main>
@@ -206,7 +206,7 @@ select{font:inherit;font-size:18px;background:#0b1328;color:var(--text);border:2
           <p class="muted small" style="margin:4px 0 0">마지막 스윙의 움직임 궤적(0.7초). <span class="gd">●</span> 시작 · <span class="gd">노란 선</span> = A 처음 방향 · <span style="color:#f14ddd">분홍 점선</span> = B 기울기 변화</p>
         </div>
         <div>
-          <div class="target"><img id="swImg" src="../hamster-saber/assets/block_left_up.svg" alt=""><div><div class="muted">이 방향으로 휘두르세요</div><div class="big" id="swTarget">—</div></div></div>
+          <div class="target"><img id="swImg" src="../hs-554zcjza/assets/block_left_up.svg" alt=""><div><div class="muted">이 방향으로 휘두르세요</div><div class="big" id="swTarget">—</div></div></div>
           <div class="msg" id="swMsg">[자동 문제 시작]을 누르거나, 아래 화살표로 연습할 방향을 고르세요.</div>
           <div class="row" style="align-items:flex-start">
             <div class="dirbtns">
@@ -637,7 +637,7 @@ function renderConn() {
     const s = robot.sensor;
     $('#stat').innerHTML = `✅ <b>연결됨</b> · 배터리 <b>${s ? s.battery : '—'}</b> · 신호 <b>${s ? s.signal + ' dBm' : '—'}</b> · <b>${robot.pps.toFixed(0)}</b>패킷/초 (센서 새 값 <b>${sig.rate.toFixed(0)}</b>회/초)`;
     b.innerHTML = '❌ 연결 해제'; b.classList.add('mag');
-  } else { $('#stat').textContent = '연결 안 됨'; b.innerHTML = '<img class="ic" src="../hamster-saber/assets/icon_usb.svg" alt=""> 햄스터 연결'; b.classList.remove('mag'); }
+  } else { $('#stat').textContent = '연결 안 됨'; b.innerHTML = '<img class="ic" src="../hs-554zcjza/assets/icon_usb.svg" alt=""> 햄스터 연결'; b.classList.remove('mag'); }
 }
 function onSensor(s) {
   const sw = feed(s);
@@ -802,7 +802,7 @@ function drawTilt() {
 const METHODS = [['A', '처음 방향'], ['B', '기울기 변화'], ['C', 'AI 학습']];
 const swingTest = {
   target: null, auto: false, n: 0, log: [],
-  setTarget(d) { this.target = d; $('#swTarget').textContent = `${AR[d]} ${KO[d]}`; $('#swImg').src = `../hamster-saber/assets/block_left_${d}.svg`; },
+  setTarget(d) { this.target = d; $('#swTarget').textContent = `${AR[d]} ${KO[d]}`; $('#swImg').src = `../hs-554zcjza/assets/block_left_${d}.svg`; },
   startAuto() { if (!robot) return toast('햄스터를 먼저 연결하세요.'); ai.training = false; this.auto = true; this.n = 0; this.queue = shuffle([...DIRS, ...DIRS, ...DIRS, ...DIRS, ...DIRS]); this.nextAuto(); },
   nextAuto() { if (this.n >= this.queue.length) { this.auto = false; this.target = null; $('#swMsg').innerHTML = '<span class="gd">🏁 20회 끝!</span> 아래 표에서 세 방법을 비교해 보세요.'; return; } this.setTarget(this.queue[this.n]); $('#swMsg').textContent = `${this.n + 1} / ${this.queue.length} — ${TO[this.target]} 휘두르세요`; },
   startTrain() {

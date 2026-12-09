@@ -51,11 +51,11 @@
 
 | 페이지 | 주소 | 쓰임 |
 |---|---|---|
-| **게임** | https://myflowernuskin-star.github.io/ezmaker/hamster-saber/ | 실제 수업·체험 |
-| 게임 (로봇 없이 시험) | https://myflowernuskin-star.github.io/ezmaker/hamster-saber/?mock=1 | 가짜 햄스터로 미리 해 보기 |
+| **게임** | https://myflowernuskin-star.github.io/ezmaker/hs-554zcjza/ | 실제 수업·체험 |
+| 게임 (로봇 없이 시험) | https://myflowernuskin-star.github.io/ezmaker/hs-554zcjza/?mock=1 | 가짜 햄스터로 미리 해 보기 |
 | 방향 테스트 페이지 | https://myflowernuskin-star.github.io/ezmaker/hamster-direction/ | 실제 햄스터로 방향 인식 정확도 확인, 손별 보정을 게임에 저장 |
 | 햄스터S 대시보드 | https://myflowernuskin-star.github.io/ezmaker/hamster.html | 센서값 실시간 보기 |
-| 저장소 | `myflowernuskin-star/ezmaker` (GitHub) | `hamster-saber/` 폴더 |
+| 저장소 | `myflowernuskin-star/ezmaker` (GitHub) | `hs-554zcjza/` 폴더 |
 
 ---
 
